@@ -1,5 +1,7 @@
 # ThemeDock · 公众号主题库
 
+[![CI](https://github.com/ranger1112/wechat-theme-gallery/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ranger1112/wechat-theme-gallery/actions/workflows/ci.yml)
+
 公众号排版主题的浏览、预览、创作平台。主题是**受限 JSON 设计令牌**，不是 CSS/JS——安全、可预览、可导出。
 
 ![画廊](docs/gallery.png)
