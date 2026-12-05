@@ -13,7 +13,8 @@
 - 主题详情：390px 手机宽度预览 + JSON 下载
 - **在线排版 Studio**：写 Markdown、选主题、实时预览、一键复制富文本粘进公众号后台
 - **文章风格抽取**：粘贴公众号文章链接，解析内联样式归纳成可编辑 tokens
-- 管理后台：`ADMIN_TOKEN` 登录，可视化编辑器 / JSON 模式 / 文章导入 / 发布下架
+- 账号体系：注册 / 邮箱验证 / 登录 / 找回密码 / 个人资料；收藏支持匿名→登录自动合并
+- 管理后台：管理员角色登录，可视化编辑器 / JSON 模式 / 文章导入 / 发布下架
 - 5 套官方主题：纸感极简、技术蓝、杂志暖橙、夜幕琥珀、朱砂印记
 
 ## 技术栈
@@ -24,14 +25,15 @@ Next.js 16 App Router · React 19 · Tailwind CSS 4 · Prisma 6 · Postgres 16 �
 
 ```bash
 docker compose up -d db      # Postgres 映射到宿主机 5434
+cp .env.example .env         # 按需改 ADMIN_PASSWORD / APP_ORIGIN
 npm install
-npx prisma migrate dev --name init
+npx prisma migrate dev
 npm run db:seed              # 管理员 + 5 套官方主题
 npm run dev
 ```
 
 - 画廊 http://localhost:3000
-- 管理后台 http://localhost:3000/admin，token 取 `.env` 里的 `ADMIN_TOKEN`
+- 管理后台 http://localhost:3000/admin，用 `.env` 里的 `ADMIN_EMAIL` / `ADMIN_PASSWORD` 登录
 - 不启服务也能跑协议与安全回归：`npm run check`
 
 生产模式：`npm run build && npm start`。
@@ -101,7 +103,7 @@ POST /api/themes/[slug]/download    下载 JSON + 下载计数
 POST /api/render                    Markdown + tokens → 内联 HTML
 POST /api/admin/import-article      解析公众号文章（管理员）
 
-GET  /api/admin/verify              校验 ADMIN_TOKEN
+GET  /api/admin/verify              当前管理员身份
 GET  /api/admin/themes              全部主题（含草稿）
 POST /api/admin/themes              新建
 GET  /api/admin/themes/[id]         单个主题
@@ -112,10 +114,12 @@ POST /api/admin/validate            只校验不保存
 
 ## 安全
 
-- P0 无账号体系，写接口统一校验 `x-admin-token`；token 做 SHA-256 后常量时间比较
-- 失败限流：单客户端 1 分钟错 10 次、全站 60 次即锁 60 秒，返回 `429` + `Retry-After`
-- `.env` 已被 `.gitignore` 忽略，不要提交真实 token；未配置 `ADMIN_TOKEN` 时写接口返回 503
-- P0 适合本地或内网。公开部署前必须接账号、审核、限流，不要把 `ADMIN_TOKEN` 暴露给访客
+- 密码用 `crypto.scrypt`（N=32768），哈希自描述、可平滑升级；会话令牌 32 字节随机串，库存 SHA-256 摘要
+- 会话走 `httpOnly` cookie，绝对 30 天过期；改密吊销其它会话，重置密码吊销全部
+- 邮箱验证：未验证不能登录；找回密码、重发验证恒返回 200，不泄露账号是否存在
+- 写接口校验同源 + 要求 JSON Content-Type；失败限流按 IP 与邮箱双维度
+- 后台写接口全部走 `requireAdmin()`，`role !== "admin"` 返回 403
+- `.env` 已被 `.gitignore` 忽略，不要提交真实密码；公开部署前配好 `SMTP_URL` 与 `APP_ORIGIN`
 
 ## 无障碍与触控
 
@@ -131,7 +135,7 @@ src/lib/    theme-schema（协议）· render（Markdown→内联 HTML）· them
 src/app/    page.tsx 画廊 · themes/[slug] · studio · admin（编辑器 / import）· api
 scripts/    check-*.ts 协议与安全回归（失败退出码 1）· e2e-admin.ts 端到端 · screenshot-admin.mjs
 prisma/     schema.prisma（User / Theme / ThemeVersion）· seed.ts
-docs/       theme-protocol.md（完整协议：18 组 tokens 字段表）
+docs/       theme-protocol.md（完整协议：18 组 tokens 字段表）· *.png 截图
 ```
 
 完整协议见 **[docs/theme-protocol.md](docs/theme-protocol.md)**：顶层字段约束、8 种取值类型、18 组 token 的每个字段与渲染映射、版本语义。
@@ -141,7 +145,8 @@ docs/       theme-protocol.md（完整协议：18 组 tokens 字段表）
 | 现象 | 处理 |
 |---|---|
 | 画廊提示数据库没连上 | 启动 Docker Desktop；`docker compose up -d db`；确认 `.env` 端口是 5434 |
-| 管理后台 401 | `.env` 的 `ADMIN_TOKEN` 和页面输入不一致；重启 dev server |
+| 管理后台被弹回登录 | 用的不是管理员账号，或会话过期；重新登录 |
+| 注册后收不到邮件 | 没配 `SMTP_URL` 时链接会打印到控制台 |
 | 发布提示 slug 占用 | slug 全局唯一，换一个 |
 | 想重置数据库 | `npx prisma migrate reset`，再 `npm run db:seed` |
 
@@ -149,7 +154,7 @@ docs/       theme-protocol.md（完整协议：18 组 tokens 字段表）
 
 P0 官方画廊 + 管理编辑器（当前）→ P1 账号 / 投稿 / 审核 → P2 收藏 / 创作者主页 → P3 付费字段 → P4 多平台 renderer（小红书 / 知乎 / 百家号）。
 
-更多截图见 [docs/](docs/)：主题详情、暗色主题、Studio、文章导入、移动端、管理后台。
+更多截图见 [docs/](docs/)：主题详情、暗色主题、Studio、文章导入、移动端、登录与账号页、管理后台。
 
 ## 参与
 

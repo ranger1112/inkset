@@ -3,17 +3,19 @@ import { seedThemes } from "../src/lib/themes";
 import { themeInputSchema } from "../src/lib/theme-schema";
 
 const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
-const TOKEN = process.env.ADMIN_TOKEN ?? "";
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? "admin@inkset.local";
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? "";
 
-if (!TOKEN) {
-  console.error("缺少 ADMIN_TOKEN 环境变量（可来自 .env 或 CI secrets）");
+if (!ADMIN_PASSWORD) {
+  console.error("缺少 ADMIN_PASSWORD 环境变量（可来自 .env 或 CI secrets）");
   process.exit(1);
 }
 
-const headers = {
-  "x-admin-token": TOKEN,
+let cookie = "";
+const headers = () => ({
+  cookie,
   "content-type": "application/json",
-};
+});
 
 let failures = 0;
 function check(name: string, ok: boolean, detail?: unknown) {
@@ -22,6 +24,20 @@ function check(name: string, ok: boolean, detail?: unknown) {
 }
 
 async function main() {
+  // 0. 登录拿会话 cookie（后台已换成角色登录，不再用共享 token）
+  const login = await fetch(`${BASE}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
+  });
+  const loginBody = await login.json().catch(() => ({}));
+  check("管理员登录 200", login.status === 200, { status: login.status, body: loginBody });
+
+  cookie = (login.headers.getSetCookie?.() ?? [])
+    .map((item) => item.split(";")[0])
+    .join("; ");
+  check("登录返回会话 cookie", cookie.includes("inkset_session"), cookie);
+
   const baseTheme = JSON.parse(JSON.stringify(seedThemes[0]));
   const slug = `e2e-${Date.now()}`;
   const payload = {
@@ -32,18 +48,23 @@ async function main() {
   };
 
   // 1. 鉴权
-  const verify = await fetch(`${BASE}/api/admin/verify`, { headers });
+  const verify = await fetch(`${BASE}/api/admin/verify`, { headers: headers() });
   check("管理员鉴权", verify.status === 200, verify.status);
 
-  const noToken = await fetch(`${BASE}/api/admin/verify`, {
-    headers: { "x-admin-token": "definitely-wrong" },
+  const noCookie = await fetch(`${BASE}/api/admin/verify`);
+  check("无会话被拒 401", noCookie.status === 401, noCookie.status);
+
+  const badLogin = await fetch(`${BASE}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: ADMIN_EMAIL, password: "definitely-wrong" }),
   });
-  check("错误令牌被拒", noToken.status === 401, noToken.status);
+  check("错误密码被拒 401", badLogin.status === 401, badLogin.status);
 
   // 2. 创建草稿
   const create = await fetch(`${BASE}/api/admin/themes`, {
     method: "POST",
-    headers,
+    headers: headers(),
     body: JSON.stringify(payload),
   });
   const created = await create.json();
@@ -55,7 +76,7 @@ async function main() {
   // 3. 更新草稿
   const update = await fetch(`${BASE}/api/admin/themes/${id}`, {
     method: "PUT",
-    headers,
+    headers: headers(),
     body: JSON.stringify({
       ...payload,
       description: "updated by e2e",
@@ -70,7 +91,7 @@ async function main() {
   // 4. 发布 + 版本历史
   const publish = await fetch(`${BASE}/api/admin/themes/${id}/publish`, {
     method: "POST",
-    headers,
+    headers: headers(),
   });
   const published = await publish.json();
   check("发布 200", publish.status === 200, publish.status);
@@ -79,7 +100,7 @@ async function main() {
 
   const republish = await fetch(`${BASE}/api/admin/themes/${id}/publish`, {
     method: "POST",
-    headers,
+    headers: headers(),
   });
   const republished = await republish.json();
   check("同版本重复发布幂等", republish.status === 200 && republished.createdVersion === false, republished);
@@ -122,7 +143,7 @@ async function main() {
   bad.tokens.page.background = "url(javascript:alert(1))";
   const invalid = await fetch(`${BASE}/api/admin/validate`, {
     method: "POST",
-    headers,
+    headers: headers(),
     body: JSON.stringify(bad),
   });
   const invalidBody = await invalid.json();
@@ -131,7 +152,7 @@ async function main() {
   // 9. 导入接口的 SSRF 防护
   const ssrf = await fetch(`${BASE}/api/admin/import-article`, {
     method: "POST",
-    headers,
+    headers: headers(),
     body: JSON.stringify({ url: "http://127.0.0.1:5432/" }),
   });
   check("非微信域名被拒 400", ssrf.status === 400, ssrf.status);
@@ -139,7 +160,7 @@ async function main() {
   // 10. 同版本改内容应被拒（放在最后：被拒后主题状态不变，不影响前面的公开接口断言）
   const conflict = await fetch(`${BASE}/api/admin/themes/${id}`, {
     method: "PUT",
-    headers,
+    headers: headers(),
     body: JSON.stringify({
       ...payload,
       version: "1.0.1",

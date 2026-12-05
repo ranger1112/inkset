@@ -27,7 +27,10 @@ jobs:
     env:
       # 仅用于 CI 的一次性凭据，不是真实密钥
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wechat_themes?schema=public
-      ADMIN_TOKEN: ci-only-admin-token-not-a-secret
+      APP_ORIGIN: http://127.0.0.1:3000
+      ADMIN_EMAIL: admin@inkset.local
+      ADMIN_PASSWORD: ci-only-admin-password-not-a-secret
+      AUTH_DEBUG_TOKENS: "1"
 
     steps:
       - uses: actions/checkout@v7
@@ -78,8 +81,13 @@ jobs:
           cat /tmp/server.log
           exit 1
 
-      - name: End-to-end tests
+      - name: End-to-end tests (admin)
         run: npx tsx scripts/e2e-admin.ts
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+
+      - name: End-to-end tests (auth)
+        run: npx tsx scripts/e2e-auth.ts
         env:
           E2E_BASE_URL: http://127.0.0.1:3000
 

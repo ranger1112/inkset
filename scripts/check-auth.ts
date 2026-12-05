@@ -1,5 +1,22 @@
-import { constantTimeEqual } from "../src/lib/admin";
-import { FailureLimiter } from "../src/lib/rate-limit";
+import { constantTimeEqual } from "../src/lib/auth/crypto";
+import {
+  emailSchema,
+  passwordSchema,
+  safeNextPath,
+} from "../src/lib/auth/email";
+import { buildMessage } from "../src/lib/auth/mailer";
+import {
+  OPAQUE_TOKEN_RE,
+  createOpaqueToken,
+  sha256,
+} from "../src/lib/auth/tokens";
+import {
+  DUMMY_PASSWORD_HASH,
+  hashPassword,
+  needsRehash,
+  verifyPassword,
+} from "../src/lib/auth/password";
+import { FailureLimiter, QuotaLimiter } from "../src/lib/rate-limit";
 
 let failures = 0;
 
@@ -8,85 +25,189 @@ function check(name: string, ok: boolean) {
   if (!ok) failures += 1;
 }
 
-// —— 常量时间比较 ——
-check("相同 token 通过", constantTimeEqual("same-token", "same-token"));
-check("不同 token 拒绝", !constantTimeEqual("wrong-token", "right-token"));
-check("长度不同不抛错并拒绝", !constantTimeEqual("short", "much-longer-token"));
-check("空串与空串相等", constantTimeEqual("", ""));
-check("空串与非空串拒绝", !constantTimeEqual("", "token"));
-check(
-  "只差一个字符拒绝",
-  !constantTimeEqual("token-a", "token-b"),
-);
-check(
-  "前缀相同但长度不同拒绝",
-  !constantTimeEqual("token", "token-"),
-);
+async function main() {
+  // —— 常量时间比较 ——
+  check("相同 token 通过", constantTimeEqual("same-token", "same-token"));
+  check("不同 token 拒绝", !constantTimeEqual("wrong-token", "right-token"));
+  check("长度不同不抛错并拒绝", !constantTimeEqual("short", "much-longer-token"));
+  check("空串与空串相等", constantTimeEqual("", ""));
+  check("空串与非空串拒绝", !constantTimeEqual("", "token"));
+  check("只差一个字符拒绝", !constantTimeEqual("token-a", "token-b"));
+  check("前缀相同但长度不同拒绝", !constantTimeEqual("token", "token-"));
 
-// —— 限流器 ——
-let now = 1_000_000;
-const limiter = new FailureLimiter(
-  { maxFailures: 3, windowMs: 10_000, lockoutMs: 30_000 },
-  () => now,
-);
+  // —— 密码哈希 ——
+  const hash = await hashPassword("correct horse battery staple");
+  check("哈希格式自描述", hash.startsWith("scrypt$32768$8$1$"));
+  check("正确密码通过", await verifyPassword("correct horse battery staple", hash));
+  check("错误密码拒绝", !(await verifyPassword("wrong password", hash)));
+  check("空密码拒绝", !(await verifyPassword("", hash)));
+  check("哈希不含明文", !hash.includes("correct horse battery staple"));
 
-check("初始允许", limiter.check("client").allowed);
-check("第 1 次失败后仍允许", limiter.recordFailure("client").allowed);
-check("第 2 次失败后仍允许", limiter.recordFailure("client").allowed);
+  const second = await hashPassword("correct horse battery staple");
+  check("同一密码两次哈希不同（加盐）", hash !== second);
+  check("第二个哈希同样能验证", await verifyPassword("correct horse battery staple", second));
 
-const third = limiter.recordFailure("client");
-check("第 3 次失败触发锁定", !third.allowed);
-if (!third.allowed) {
-  check("锁定剩余时间正确", third.retryAfterMs === 30_000);
+  const unicode = await hashPassword("密码🔐密码");
+  check("unicode 密码往返", await verifyPassword("密码🔐密码", unicode));
+
+  check("畸形哈希不抛错并拒绝", !(await verifyPassword("x", "not-a-hash")));
+  check("空哈希拒绝", !(await verifyPassword("x", "")));
+  check(
+    "旧参数需要 rehash",
+    needsRehash(`scrypt$16384$8$1$${Buffer.alloc(8).toString("base64")}$${Buffer.alloc(8).toString("base64")}`),
+  );
+  check("当前参数不需要 rehash", !needsRehash(hash));
+  check("畸形哈希需要 rehash", needsRehash("garbage"));
+
+  check(
+    "dummy 哈希可用于等耗时比较",
+    (await verifyPassword("anything", DUMMY_PASSWORD_HASH)) === false,
+  );
+
+  // —— 令牌 ——
+  const token = createOpaqueToken();
+  check("令牌 43 字符", token.length === 43);
+  check("令牌匹配正则", OPAQUE_TOKEN_RE.test(token));
+  check("令牌不含 base64 的 +/= 字符", !/[+/=]/.test(token));
+
+  const tokens = new Set(Array.from({ length: 100 }, () => createOpaqueToken()));
+  check("100 个令牌不重复", tokens.size === 100);
+
+  check("sha256 确定性", sha256(token) === sha256(token));
+  check("sha256 是 64 位 hex", /^[0-9a-f]{64}$/.test(sha256(token)));
+  check("不同令牌摘要不同", sha256(token) !== sha256(createOpaqueToken()));
+  check("正则拒绝过短令牌", !OPAQUE_TOKEN_RE.test("short"));
+  check("正则拒绝路径穿越", !OPAQUE_TOKEN_RE.test("../../etc/passwd"));
+  check("正则拒绝 42 字符", !OPAQUE_TOKEN_RE.test("a".repeat(42)));
+  check("正则接受 43 字符", OPAQUE_TOKEN_RE.test("a".repeat(43)));
+
+  // —— 邮箱 schema ——
+  // 回归断言：Zod 4 要求域名带点，admin@local 不合法，种子管理员因此改名
+  check("admin@local 被拒绝（种子改名回归）", !emailSchema.safeParse("admin@local").success);
+  check("admin@inkset.local 通过", emailSchema.safeParse("admin@inkset.local").success);
+
+  const normalized = emailSchema.safeParse("  Admin@Inkset.Local  ");
+  check("邮箱大小写与空格归一", normalized.success && normalized.data === "admin@inkset.local");
+
+  check("a@b.co 通过", emailSchema.safeParse("a@b.co").success);
+  check("无 @ 的字符串拒绝", !emailSchema.safeParse("not-an-email").success);
+  check("空串拒绝", !emailSchema.safeParse("").success);
+
+  check("短密码拒绝", !passwordSchema.safeParse("1234567").success);
+  check("8 位密码通过", passwordSchema.safeParse("12345678").success);
+  check("超长密码拒绝", !passwordSchema.safeParse("a".repeat(201)).success);
+
+  // —— next 跳转消毒 ——
+  check("正常路径放行", safeNextPath("/account") === "/account");
+  check("带查询串放行", safeNextPath("/admin?x=1") === "/admin?x=1");
+  check("协议相对 URL 拒绝", safeNextPath("//evil.com") === "/");
+  check("绝对 URL 拒绝", safeNextPath("https://evil.com") === "/");
+  check("反斜杠路径拒绝", safeNextPath("/\\evil") === "/");
+  check("javascript: 拒绝", safeNextPath("javascript:alert(1)") === "/");
+  check("非字符串回退", safeNextPath(undefined) === "/");
+  check("自定义 fallback 生效", safeNextPath("//evil", "/login") === "/login");
+
+  // —— 邮件头清洗 ——
+  const msg = buildMessage({
+    to: "a@b.co\r\nBcc: attacker@evil.com",
+    subject: "主题\r\nX-Injected: 1",
+    body: "正文",
+  });
+  check("To 头的 CRLF 注入被剥离", !msg.to.includes("\n") && !msg.to.includes("\r"));
+  check("Subject 头的 CRLF 注入被剥离", !msg.subject.includes("\n"));
+  check("正文保持原样", msg.text === "正文");
+
+  // —— FailureLimiter ——
+  let now = 1_000_000;
+  const limiter = new FailureLimiter(
+    { maxFailures: 3, windowMs: 10_000, lockoutMs: 30_000 },
+    () => now,
+  );
+
+  check("初始允许", limiter.check("client").allowed);
+  check("第 1 次失败后仍允许", limiter.recordFailure("client").allowed);
+  check("第 2 次失败后仍允许", limiter.recordFailure("client").allowed);
+
+  const third = limiter.recordFailure("client");
+  check("第 3 次失败触发锁定", !third.allowed);
+  if (!third.allowed) {
+    check("锁定剩余时间正确", third.retryAfterMs === 30_000);
+  }
+
+  const locked = limiter.check("client");
+  check("锁定期内 check 拒绝", !locked.allowed);
+  if (!locked.allowed) {
+    check("check 返回剩余锁定时间", locked.retryAfterMs === 30_000);
+  }
+
+  now += 30_000;
+  check("锁定到期后恢复", limiter.check("client").allowed);
+  check("其他客户端不受影响", limiter.check("other").allowed);
+
+  now += 1;
+  limiter.recordFailure("sliding");
+  limiter.recordFailure("sliding");
+  now += 10_000;
+  limiter.recordFailure("sliding");
+  check("窗口过期后计数从头开始", limiter.recordFailure("sliding").allowed);
+  limiter.recordFailure("sliding");
+  check("新窗口内第 3 次触发锁定", !limiter.recordFailure("sliding").allowed);
+
+  limiter.recordFailure("success-clear");
+  limiter.recordFailure("success-clear");
+  limiter.recordSuccess("success-clear");
+  check("清除后第 1 次失败仍允许", limiter.recordFailure("success-clear").allowed);
+  check("清除后第 2 次失败仍允许", limiter.recordFailure("success-clear").allowed);
+  check("清除后第 3 次失败触发锁定", !limiter.recordFailure("success-clear").allowed);
+
+  limiter.recordFailure("a");
+  limiter.recordFailure("a");
+  limiter.recordFailure("a");
+  check("a 已锁定", !limiter.check("a").allowed);
+  check("b 仍允许", limiter.check("b").allowed);
+
+  const many = new FailureLimiter(
+    { maxFailures: 2, windowMs: 1000, lockoutMs: 1000 },
+    () => now,
+  );
+  for (let index = 0; index < 1500; index += 1) many.recordFailure(`key-${index}`);
+  now += 10_000;
+  check("大量 key 后仍可正常判定", many.check("key-0").allowed);
+  check("锁定过期大量 key 后新失败重新计数", many.recordFailure("fresh").allowed);
+
+  // —— QuotaLimiter ——
+  let quotaNow = 5_000_000;
+  const quota = new QuotaLimiter(
+    { maxFailures: 3, windowMs: 60_000, lockoutMs: 0 },
+    () => quotaNow,
+  );
+
+  check("配额初始允许", quota.check("q").allowed);
+  check("第 1 次消费允许", quota.consume("q").allowed);
+  check("第 2 次消费允许", quota.consume("q").allowed);
+  check("第 3 次消费允许", quota.consume("q").allowed);
+  check("第 4 次消费拒绝", !quota.consume("q").allowed);
+  check("配额耗尽后 check 拒绝", !quota.check("q").allowed);
+
+  const denied = quota.check("q");
+  if (!denied.allowed) {
+    check("配额拒绝带剩余时间", denied.retryAfterMs > 0);
+  }
+
+  quotaNow += 60_000;
+  check("窗口重置后恢复", quota.check("q").allowed);
+  check("新窗口内可再次消费", quota.consume("q").allowed);
+
+  check("其他 key 不受影响", quota.check("other").allowed);
+
+  if (failures > 0) {
+    console.error(`${failures} 项失败`);
+    process.exit(1);
+  }
+  console.log("全部通过");
 }
 
-const locked = limiter.check("client");
-check("锁定期内 check 拒绝", !locked.allowed);
-if (!locked.allowed) {
-  check("check 返回剩余锁定时间", locked.retryAfterMs === 30_000);
-}
-
-now += 30_000;
-check("锁定到期后恢复", limiter.check("client").allowed);
-
-// 新客户端不受影响
-check("其他客户端不受影响", limiter.check("other").allowed);
-
-// 窗口滑动：失败次数在窗口结束后清零
-now += 1;
-limiter.recordFailure("sliding");
-limiter.recordFailure("sliding");
-now += 10_000;
-limiter.recordFailure("sliding");
-const sliding = limiter.recordFailure("sliding");
-check("窗口过期后计数从头开始", sliding.allowed);
-limiter.recordFailure("sliding");
-check("新窗口内第 3 次触发锁定", !limiter.recordFailure("sliding").allowed);
-
-// 成功会清除计数：清除后重新攒满 3 次才锁定
-limiter.recordFailure("success-clear");
-limiter.recordFailure("success-clear");
-limiter.recordSuccess("success-clear");
-check("清除后第 1 次失败仍允许", limiter.recordFailure("success-clear").allowed);
-check("清除后第 2 次失败仍允许", limiter.recordFailure("success-clear").allowed);
-check("清除后第 3 次失败触发锁定", !limiter.recordFailure("success-clear").allowed);
-
-// 独立 key 互不干扰
-limiter.recordFailure("a");
-limiter.recordFailure("a");
-limiter.recordFailure("a");
-check("a 已锁定", !limiter.check("a").allowed);
-check("b 仍允许", limiter.check("b").allowed);
-
-// prune 不炸：大量 key 后仍正常工作
-const many = new FailureLimiter({ maxFailures: 2, windowMs: 1000, lockoutMs: 1000 }, () => now);
-for (let index = 0; index < 1500; index += 1) many.recordFailure(`key-${index}`);
-now += 10_000;
-check("大量 key 后仍可正常判定", many.check("key-0").allowed);
-check("锁定过期大量 key 后新失败重新计数", many.recordFailure("fresh").allowed);
-
-if (failures > 0) {
-  console.error(`${failures} 项失败`);
+main().catch((error) => {
+  console.error(error);
   process.exit(1);
-}
-console.log("全部通过");
+});

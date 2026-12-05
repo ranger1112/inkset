@@ -14,7 +14,7 @@ npm run dev
 
 环境要求：Node 22+、Docker Desktop。Postgres 映射到宿主机 **5434**。
 
-`.env` 从 `.env.example` 复制，**不要提交真实 token**。
+`.env` 从 `.env.example` 复制，**不要提交真实密码或 SMTP 凭据**。
 
 ## 提交之前必须跑
 
@@ -28,7 +28,8 @@ npm run build        # 构建
 改了 API 或鉴权就再跑一次 e2e（需要服务在跑 + 数据库已 seed）：
 
 ```bash
-ADMIN_TOKEN=<你的 token> npx tsx scripts/e2e-admin.ts
+ADMIN_PASSWORD=<你的管理员密码> npx tsx scripts/e2e-admin.ts
+npx tsx scripts/e2e-auth.ts   # 账号与收藏的集成测试
 ```
 
 CI 会跑全部这些步骤，本地绿了基本不会红。
@@ -46,7 +47,7 @@ CI 会跑全部这些步骤，本地绿了基本不会红。
 
 **不要引入新的 CSS 注入面。** 预览 HTML 由服务端 renderer 生成，不要把用户内容塞进 `<style>` 或 `dangerouslySetInnerHTML`。
 
-**管理接口必须走 `adminGuard`。** 不要自己写 token 比较。
+**管理接口必须走 `requireAdmin()`。** 布局守卫不是安全边界，Next 16 的布局在客户端导航时不重渲染。
 
 ## 提交规范
 
@@ -66,6 +67,13 @@ docs(protocol): 补全 18 组 token 字段表
 2. 描述里写清楚：改了什么、为什么改、怎么验证的
 3. CI 必须绿
 4. 涉及协议的改动，PR 里贴一段修改前后的主题 JSON 对比
+
+## 数据库迁移
+
+**不要用 `npx prisma db push`。** 迁移里手写了 `Favorite` 的 CHECK 约束和邮箱小写唯一索引，
+`db push` 会把它们丢掉。只用 `migrate dev` / `migrate deploy`。
+
+收藏计数与 `Favorite` 表可能因为手工改库而漂移，用 `npx tsx scripts/repair-favorite-counts.ts --fix` 重算。
 
 ## 安全
 

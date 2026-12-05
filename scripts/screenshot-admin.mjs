@@ -64,11 +64,35 @@ page.on("response", (response) => {
 const hideDevOverlay = () =>
   page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
 
-await page.goto(`${BASE}/admin`, { waitUntil: "domcontentloaded" });
-await page.evaluate(
-  (token) => sessionStorage.setItem("inkset:admin-token", token),
-  env.ADMIN_TOKEN,
-);
+// 后台已改用角色登录：先用 Node 侧登录拿 Set-Cookie，再注入浏览器
+const login = await fetch(`${BASE}/api/auth/login`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({
+    email: env.ADMIN_EMAIL ?? "admin@inkset.local",
+    password: env.ADMIN_PASSWORD,
+  }),
+});
+if (!login.ok) {
+  console.error("后台登录失败，检查 .env 里的 ADMIN_EMAIL / ADMIN_PASSWORD", login.status);
+  process.exit(1);
+}
+const sessionPair = (login.headers.getSetCookie?.() ?? [])
+  .map((item) => item.split(";")[0])
+  .find((item) => item.startsWith("inkset_session="));
+if (!sessionPair) {
+  console.error("登录没有返回会话 cookie");
+  process.exit(1);
+}
+const [, sessionValue] = sessionPair.split("=");
+await page.setCookie({
+  name: "inkset_session",
+  value: sessionValue,
+  url: BASE,
+  httpOnly: true,
+  sameSite: "Lax",
+});
+
 await page.goto(`${BASE}/admin`, { waitUntil: "domcontentloaded" });
 await page.waitForFunction(
   () =>
