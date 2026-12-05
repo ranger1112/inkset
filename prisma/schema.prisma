@@ -8,40 +8,77 @@ datasource db {
 }
 
 model User {
+  id              String      @id @default(cuid())
+  email           String?     @unique
+  name            String
+  avatar          String?
+  role            String      @default("user") // user | creator | admin
+  passwordHash    String? // scrypt 自描述格式；null 表示历史行或未设密码
+  emailVerifiedAt DateTime?
+  createdAt       DateTime    @default(now())
+  // 带默认值才能给历史行补列；@updatedAt 仍然负责后续自动更新
+  updatedAt       DateTime    @default(now()) @updatedAt
+  themes          Theme[]
+  sessions        Session[]
+  authTokens      AuthToken[]
+  favorites       Favorite[]
+}
+
+model Session {
   id        String   @id @default(cuid())
-  email     String?  @unique
-  name      String
-  avatar    String?
-  role      String   @default("user") // user | creator | admin
+  tokenHash String   @unique // sha256(原始令牌) 的 hex
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  ip        String?
+  userAgent String?
   createdAt DateTime @default(now())
-  themes    Theme[]
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AuthToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   String // verify_email | reset_password
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
 }
 
 model Theme {
-  id            String   @id @default(cuid())
-  slug          String   @unique
-  name          String
-  description   String
-  ownerId       String
-  owner         User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  ownerType     String   @default("official") // official | community
-  status        String   @default("draft") // draft | pending | published | rejected | taken_down
-  platform      String   @default("wechat")
-  category      String?
-  tags          String[]
-  license       String   @default("MIT")
-  price         Int      @default(0)
-  currency      String   @default("CNY")
-  version       String   @default("1.0.0")
-  schemaVersion Int      @default(1)
-  tokens        Json
-  coverUrl      String?
-  featured      Boolean  @default(false)
-  downloads     Int      @default(0)
-  favorites     Int      @default(0)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  versions      ThemeVersion[]
+  id              String         @id @default(cuid())
+  slug            String         @unique
+  name            String
+  description     String
+  ownerId         String
+  owner           User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  ownerType       String         @default("official") // official | community
+  status          String         @default("draft") // draft | pending | published | rejected | taken_down
+  platform        String         @default("wechat")
+  category        String?
+  tags            String[]
+  license         String         @default("MIT")
+  price           Int            @default(0)
+  currency        String         @default("CNY")
+  version         String         @default("1.0.0")
+  schemaVersion   Int            @default(1)
+  tokens          Json
+  coverUrl        String?
+  featured        Boolean        @default(false)
+  downloads       Int            @default(0)
+  favorites       Int            @default(0)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  versions        ThemeVersion[]
+  // 关系字段不能叫 favorites：Theme.favorites 已被计数列占用
+  favoriteEntries Favorite[]
 
   @@index([status, createdAt])
   @@index([downloads])
@@ -58,4 +95,20 @@ model ThemeVersion {
   createdAt DateTime @default(now())
 
   @@unique([themeId, version])
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  guestId   String?
+  themeId   String
+  theme     Theme    @relation(fields: [themeId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  // Postgres 唯一索引允许多个 NULL，所以两个约束互不干扰
+  @@unique([userId, themeId])
+  @@unique([guestId, themeId])
+  @@index([themeId])
+  @@index([guestId])
 }
