@@ -112,6 +112,9 @@ P0 没有用户账号，只有管理员：
 
 - 写接口统一检查 `x-admin-token`
 - `ADMIN_TOKEN` 未配置时，写接口返回 503
+- token 用 SHA-256 摘要后做常量时间比较，不泄露长度和匹配前缀
+- 失败限流：单客户端 1 分钟错 10 次锁 60 秒；全站 1 分钟错 60 次同样锁 60 秒（防止伪造 `x-forwarded-for` 绕过）
+- 锁定期内返回 `429` 和 `Retry-After` 头；锁定按客户端而非 token，猜对也不能插队
 - 管理页面的 token 存在 `sessionStorage`，关闭标签页即失效
 
 > P0 适合本地或内网使用。公开部署前必须接账号、审核、限流；不要把 `ADMIN_TOKEN` 暴露给访客。
@@ -194,6 +197,7 @@ wechat-theme-gallery/
 │     ├─ render.ts           # Markdown -> 内联样式 HTML
 │     ├─ themes.ts           # 种子主题
 │     ├─ theme-query-params.ts # 列表查询参数解析（纯函数）
+│     ├─ rate-limit.ts       # 失败计数 + 锁定（可注入时钟）
 │     ├─ theme-queries.ts
 │     ├─ prisma.ts
 │     └─ admin.ts
@@ -201,6 +205,7 @@ wechat-theme-gallery/
 │  ├─ check-themes.ts        # 种子主题校验（失败退出码 1）
 │  ├─ check-render.ts        # renderer + 安全校验（失败退出码 1）
 │  ├─ check-query-params.ts  # 查询参数与分页逻辑校验（失败退出码 1）
+│  ├─ check-auth.ts          # 常量时间比较与限流校验（失败退出码 1）
 │  ├─ e2e-admin.ts           # 管理 API 端到端测试（E2E_BASE_URL，默认 3000）
 │  └─ screenshot-admin.mjs   # 管理/编辑器截图（同上）
 ├─ docs/                     # 截图
@@ -240,7 +245,7 @@ POST   /api/admin/validate              只校验不保存
 
 - 主题只接受白名单 JSON tokens，不允许任意 CSS/JS
 - Markdown 原始 HTML 转义显示
-- 写接口必须带 `ADMIN_TOKEN`
+- 写接口必须带 `ADMIN_TOKEN`，常量时间比较 + 失败限流
 - 预览 HTML 由服务端 renderer 生成，不把用户内容塞进 `<style>`
 - `.env` 已被 `.gitignore` 忽略；不要提交真实 token
 

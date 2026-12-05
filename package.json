@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "check": "tsx scripts/check-themes.ts && tsx scripts/check-render.ts && tsx scripts/check-query-params.ts",
+    "check": "tsx scripts/check-themes.ts && tsx scripts/check-render.ts && tsx scripts/check-query-params.ts && tsx scripts/check-auth.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
