@@ -298,7 +298,14 @@ export function AccountClient({
       <section className="mt-12 border-t border-line pt-8">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="text-sm font-semibold">我的收藏</h2>
-          <span className="eyebrow">{favorites.length} 项</span>
+          <span className="flex items-center gap-3">
+            <span className="eyebrow">{favorites.length} 项</span>
+            {favorites.length > 0 ? (
+              <Link href="/favorites" className={secondaryLinkClass}>
+                全部
+              </Link>
+            ) : null}
+          </span>
         </div>
 
         {favorites.length === 0 ? (

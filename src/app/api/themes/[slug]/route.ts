@@ -27,6 +27,7 @@ export async function GET(
       ownerType: true,
       downloads: true,
       favorites: true,
+      owner: { select: { name: true, handle: true } },
     },
   });
 

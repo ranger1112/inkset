@@ -7,6 +7,7 @@ import { hashPassword } from "@/lib/auth/password";
 import { checkRegisterAllowed } from "@/lib/auth/rate-limits";
 import { GUEST_COOKIE, guestCookieOptions, readGuestId } from "@/lib/auth/session";
 import { issueAuthToken } from "@/lib/auth/token-issuance";
+import { ensureHandle } from "@/lib/creators";
 import { mergeGuestFavorites } from "@/lib/favorites";
 import { MAX_THEME_JSON_BYTES, readJsonObjectBody } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
@@ -41,7 +42,7 @@ export async function POST(req: Request) {
   try {
     user = await prisma.user.create({
       data: { email, name, passwordHash },
-      select: { id: true, email: true, name: true, role: true },
+      select: { id: true, email: true, name: true, role: true, handle: true },
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -49,6 +50,9 @@ export async function POST(req: Request) {
     }
     throw error;
   }
+
+  // 分配公开主页标识；失败不阻断注册，用户之后仍可在资料页拿到
+  const handle = await ensureHandle(user.id, name);
 
   // 注册不建立会话：未验证邮箱不能登录
   const issued = await issueAuthToken(user.id, email, "verify_email");
@@ -58,7 +62,13 @@ export async function POST(req: Request) {
 
   const response = NextResponse.json(
     {
-      user: { id: user.id, email: user.email, name: user.name, role: user.role },
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        handle,
+      },
       mergedFavorites,
       devVerifyUrl: debugUrl(issued.url),
     },

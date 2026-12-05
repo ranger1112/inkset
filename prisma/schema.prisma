@@ -11,6 +11,8 @@ model User {
   id              String        @id @default(cuid())
   email           String?       @unique
   name            String
+  // 公开主页的 URL 标识；name 不唯一，不能用它做路径
+  handle          String?       @unique
   avatar          String?
   role            String        @default("user") // user | creator | admin
   passwordHash    String? // scrypt 自描述格式；null 表示历史行或未设密码

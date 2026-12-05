@@ -17,6 +17,7 @@ type ThemeCardTheme = {
   downloads: number;
   favorites: number;
   tokens: unknown;
+  owner?: { name: string; handle: string | null } | null;
 };
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -47,7 +48,17 @@ export function ThemeCard({
           {catalog}
         </span>
         <span className="eyebrow !text-[10px]">
-          {theme.ownerType === "community" ? "社区" : "官方"} · v{theme.version}
+          {theme.owner?.handle ? (
+            <Link
+              href={`/u/${theme.owner.handle}`}
+              className="transition hover:text-accent"
+            >
+              {theme.owner.name}
+            </Link>
+          ) : (
+            <>{theme.ownerType === "community" ? "社区" : "官方"}</>
+          )}{" "}
+          · v{theme.version}
         </span>
       </div>
 

@@ -34,6 +34,7 @@ async function main() {
       name: "官方",
       role: "admin",
       emailVerifiedAt: new Date(),
+      handle: "official",
       // 重新 seed 会重置管理员密码，这是开发/CI 的预期行为
       ...(passwordHash ? { passwordHash } : {}),
     },
@@ -42,6 +43,7 @@ async function main() {
       name: "官方",
       role: "admin",
       emailVerifiedAt: new Date(),
+      handle: "official",
       passwordHash,
     },
   });

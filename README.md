@@ -10,6 +10,8 @@
 ## 能干什么
 
 - 画廊：搜索、标签筛选、按最新 / 下载 / 收藏排序、分页
+- **收藏**：匿名也能收藏，登录后自动并入账号；/favorites 集中查看
+- **创作者主页**：/u/[handle] 展示某位作者的全部已发布主题与统计
 - 主题详情：390px 手机宽度预览 + JSON 下载
 - **主题排版工作台**：从任意主题进入，左写 Markdown、右实时预览，还能微调字体 / 字号 / 行高 / 颜色
 - **风格保存**：微调结果存成自己的私有风格，随时继续编辑；想公开再投稿
@@ -139,7 +141,7 @@ POST /api/admin/validate            只校验不保存
 src/lib/    theme-schema（协议）· render（Markdown→内联 HTML）· theme-extract（样式抽取）
             wechat-article（抓取，SSRF 防护）· auth/* · favorites · variants · workspace
 src/app/    page.tsx 画廊 · themes/[slug] · typeset/[slug] 排版 · workspace 投稿
-            account · admin（编辑器 / review / import）· api
+            u/[handle] 创作者主页 · favorites · account · admin（编辑器 / review / import）· api
 scripts/    check-*.ts 协议与安全回归 · e2e-{admin,auth,variants,workspace}.ts 端到端 · screenshot-admin.mjs
 prisma/     schema.prisma（User / Session / AuthToken / Theme / ThemeVersion / Favorite / UserVariant）· seed.ts
 docs/       theme-protocol.md（完整协议：18 组 tokens 字段表）· *.png 截图
@@ -159,7 +161,7 @@ docs/       theme-protocol.md（完整协议：18 组 tokens 字段表）· *.pn
 
 ## 路线图
 
-P0 官方画廊 + 管理编辑器 ✅ → P1 账号 / 排版工作台 / 投稿审核 ✅ → P2 收藏 / 创作者主页 → P3 付费字段 → P4 多平台 renderer（小红书 / 知乎 / 百家号）。
+P0 官方画廊 + 管理编辑器 ✅ → P1 账号 / 排版工作台 / 投稿审核 ✅ → P2 收藏 / 创作者主页 ✅ → P3 付费字段 → P4 多平台 renderer（小红书 / 知乎 / 百家号）。
 
 更多截图见 [docs/](docs/)：主题详情、暗色主题、文章导入、移动端、登录与账号页、管理后台。
 

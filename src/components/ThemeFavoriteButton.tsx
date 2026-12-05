@@ -77,6 +77,14 @@ export function ThemeFavoriteButton({
         <span className="font-mono text-xs">{count}</span>
       </button>
       {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
+      {favorited ? (
+        <a
+          href="/favorites"
+          className="mt-2 inline-block text-[11px] text-muted underline underline-offset-4 transition hover:text-foreground"
+        >
+          查看全部收藏
+        </a>
+      ) : null}
     </div>
   );
 }

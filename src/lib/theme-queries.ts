@@ -23,6 +23,9 @@ export const PUBLIC_THEME_SELECT = {
   favorites: true,
   tokens: true,
   createdAt: true,
+  // 作者名与 handle 用于在卡片上链接到创作者主页。
+  // email 一律不查：公开接口不该带出邮箱。
+  owner: { select: { name: true, handle: true } },
 } as const satisfies Prisma.ThemeSelect;
 
 export type PublicThemeListItem = Prisma.ThemeGetPayload<{

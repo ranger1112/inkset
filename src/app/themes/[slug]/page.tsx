@@ -28,7 +28,7 @@ export default async function ThemeDetailPage({
   const { slug } = await params;
   const theme = await prisma.theme.findFirst({
     where: { slug, status: "published" },
-    include: { owner: { select: { name: true } } },
+    include: { owner: { select: { name: true, handle: true } } },
   });
 
   if (!theme) notFound();
@@ -76,7 +76,21 @@ export default async function ThemeDetailPage({
           </header>
 
           <dl className="mt-8 divide-y divide-line border-y border-rule">
-            <Row label="作者" value={theme.owner.name} />
+            <div className="flex items-baseline justify-between gap-4 py-2.5">
+              <dt className="eyebrow">作者</dt>
+              <dd className="text-sm font-medium">
+                {theme.owner.handle ? (
+                  <Link
+                    href={`/u/${theme.owner.handle}`}
+                    className="transition hover:text-accent"
+                  >
+                    {theme.owner.name}
+                  </Link>
+                ) : (
+                  theme.owner.name
+                )}
+              </dd>
+            </div>
             <Row label="价格" value={theme.price === 0 ? "免费" : `¥${(theme.price / 100).toFixed(2)}`} />
             <Row label="许可证" value={theme.license} />
             <Row label="版本" value={`v${theme.version}`} mono />
