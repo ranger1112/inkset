@@ -114,11 +114,19 @@ export function AccountClient({
         <div className="flex items-center gap-3">
           <span className="eyebrow">Account · 我的账号</span>
           <span className="h-px flex-1 bg-line" />
+          {user.role === "admin" ? (
+            <Link
+              href="/admin"
+              className="inline-flex min-h-11 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              进入后台
+            </Link>
+          ) : null}
           <button
             type="button"
             onClick={logout}
             disabled={logoutBusy}
-            className="text-xs text-muted transition hover:text-foreground disabled:opacity-50"
+            className="inline-flex min-h-11 items-center text-xs text-muted transition hover:text-foreground disabled:opacity-50"
           >
             {logoutBusy ? "退出中…" : "退出登录"}
           </button>
