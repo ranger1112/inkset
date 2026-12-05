@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ThemeDownloadButton } from "@/components/ThemeDownloadButton";
+import { ThemeFavoriteButton } from "@/components/ThemeFavoriteButton";
 import { ThemePreview } from "@/components/ThemePreview";
 import { ChevronLeftIcon } from "@/components/icons";
 import { prisma } from "@/lib/prisma";
@@ -27,6 +28,7 @@ export default async function ThemeDetailPage({
   const { slug } = await params;
   const theme = await prisma.theme.findFirst({
     where: { slug, status: "published" },
+    include: { owner: { select: { name: true } } },
   });
 
   if (!theme) notFound();
@@ -74,6 +76,7 @@ export default async function ThemeDetailPage({
           </header>
 
           <dl className="mt-8 divide-y divide-line border-y border-rule">
+            <Row label="作者" value={theme.owner.name} />
             <Row label="价格" value={theme.price === 0 ? "免费" : `¥${(theme.price / 100).toFixed(2)}`} />
             <Row label="许可证" value={theme.license} />
             <Row label="版本" value={`v${theme.version}`} mono />
@@ -83,9 +86,10 @@ export default async function ThemeDetailPage({
             <Row label="协议" value={`schema v${theme.schemaVersion}`} mono />
           </dl>
 
-          <div className="mt-8">
+          <div className="mt-8 space-y-3">
             <ThemeDownloadButton slug={theme.slug} />
-            <p className="mt-3 text-xs leading-5 text-muted">
+            <ThemeFavoriteButton slug={theme.slug} initialCount={theme.favorites} />
+            <p className="text-xs leading-5 text-muted">
               下载后是一个 JSON 主题文件，可导入任何支持该格式的排版工具。
             </p>
           </div>

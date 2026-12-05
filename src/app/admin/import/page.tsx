@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ChevronLeftIcon } from "@/components/icons";
 import { ThemePreview } from "@/components/ThemePreview";
-import { adminFetch, getAdminToken } from "@/lib/admin-client";
+import { adminFetch } from "@/lib/admin-client";
 import type { ThemeInput } from "@/lib/theme-schema";
 
 type ImportResult = {
@@ -24,7 +24,18 @@ export default function ImportArticlePage() {
   // 挂载后再判断登录态，避免服务端与客户端首帧不一致
   const [authed, setAuthed] = useState(true);
   useEffect(() => {
-    queueMicrotask(() => setAuthed(Boolean(getAdminToken())));
+    let cancelled = false;
+    fetch("/api/auth/session", { credentials: "same-origin" })
+      .then((response) => response.json())
+      .then((data: { user: { role: string } | null }) => {
+        if (!cancelled) setAuthed(data.user?.role === "admin");
+      })
+      .catch(() => {
+        if (!cancelled) setAuthed(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function analyze(event: React.FormEvent) {

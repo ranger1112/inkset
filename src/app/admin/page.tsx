@@ -1,14 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
 import { DownloadIcon, HeartIcon } from "@/components/icons";
-import {
-  adminFetch,
-  clearAdminToken,
-  getAdminToken,
-  setAdminToken,
-} from "@/lib/admin-client";
+import { adminFetch } from "@/lib/admin-client";
 
 type ThemeRow = {
   id: string;
@@ -21,6 +17,8 @@ type ThemeRow = {
   updatedAt: string;
   tokens?: { page?: { background?: string; color?: string }; link?: { color?: string } };
 };
+
+type AdminUser = { name: string; email: string | null; role: string };
 
 const STATUS_LABEL: Record<string, string> = {
   published: "已发布",
@@ -39,12 +37,12 @@ const STATUS_STYLE: Record<string, string> = {
 };
 
 export default function AdminPage() {
-  const [tokenInput, setTokenInput] = useState("");
-  const [authed, setAuthed] = useState(false);
-  const [checking, setChecking] = useState(true);
+  const router = useRouter();
+  const [user, setUser] = useState<AdminUser | null>(null);
   const [themes, setThemes] = useState<ThemeRow[]>([]);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [logoutBusy, setLogoutBusy] = useState(false);
 
   const loadThemes = useCallback(async () => {
     const response = await adminFetch("/api/admin/themes");
@@ -58,65 +56,46 @@ export default function AdminPage() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const saved = getAdminToken();
-      if (saved) {
-        try {
-          const response = await fetch("/api/admin/verify", {
-            headers: { "x-admin-token": saved },
-          });
-          if (!response.ok) throw new Error("invalid token");
-          if (cancelled) return;
-          // 先加载数据再进入已登录态：列表失败时保持未登录，避免空表格无提示
-          await loadThemes();
-          if (cancelled) return;
-          setAuthed(true);
-          setTokenInput(saved);
-        } catch {
-          clearAdminToken();
+      try {
+        const verify = await fetch("/api/admin/verify", {
+          credentials: "same-origin",
+        });
+        if (!verify.ok) {
+          // 布局守卫兜底跳转，这里只是尽早中断请求
+          if (!cancelled) router.replace("/login?next=/admin");
+          return;
         }
+        const data = await verify.json().catch(() => ({}));
+        if (cancelled) return;
+        setUser(data.user ?? null);
+        await loadThemes();
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-      if (!cancelled) setChecking(false);
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [loadThemes]);
+  }, [loadThemes, router]);
 
-  async function login(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
+  async function logout() {
+    setLogoutBusy(true);
     try {
-      const token = tokenInput.trim();
-      const response = await fetch("/api/admin/verify", {
-        headers: { "x-admin-token": token },
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
       });
-      if (!response.ok) {
-        throw new Error(
-          response.status === 429
-            ? "尝试次数过多，请稍后再试"
-            : "令牌不正确，或者服务端没有配置 ADMIN_TOKEN",
-        );
-      }
-      setAdminToken(token);
-      await loadThemes();
-      setAuthed(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      router.replace("/");
+      router.refresh();
     } finally {
-      setBusy(false);
+      setLogoutBusy(false);
     }
   }
 
-  function logout() {
-    clearAdminToken();
-    setAuthed(false);
-    setTokenInput("");
-    setThemes([]);
-  }
-
-  if (checking) {
+  if (loading) {
     return (
       <div className="mx-auto max-w-md px-5 py-24">
         <p className="eyebrow">Admin</p>
@@ -124,49 +103,6 @@ export default function AdminPage() {
           <div className="skeleton h-5 w-2/3" />
           <div className="skeleton h-5 w-1/2" />
           <div className="skeleton h-11 w-full" />
-        </div>
-      </div>
-    );
-  }
-
-  if (!authed) {
-    return (
-      <div className="mx-auto w-full max-w-md px-5 py-20">
-        <div className="border border-rule bg-card p-8 shadow-lift">
-          <p className="eyebrow">Admin · 编辑部</p>
-          <h1 className="display mt-3 text-3xl font-bold tracking-tight">
-            进入管理后台
-          </h1>
-          <p className="mt-3 text-sm leading-6 text-ink-soft">
-            输入 <code className="bg-[#efe9dc] px-1.5 py-0.5 font-mono text-xs">.env</code>{" "}
-            里的 <code className="bg-[#efe9dc] px-1.5 py-0.5 font-mono text-xs">ADMIN_TOKEN</code>。
-            P0 阶段只有管理员能创建和发布主题。
-          </p>
-          <form onSubmit={login} className="mt-6 space-y-3">
-            <input
-              type="password"
-              value={tokenInput}
-              onChange={(event) => setTokenInput(event.target.value)}
-              placeholder="ADMIN_TOKEN"
-              autoComplete="current-password"
-              className="h-11 w-full border border-rule bg-background px-4 font-mono text-sm outline-none transition focus:border-accent"
-            />
-            <button
-              type="submit"
-              disabled={busy || !tokenInput.trim()}
-              className="h-11 w-full border border-rule bg-foreground text-sm font-medium text-background transition hover:bg-accent-strong disabled:opacity-50"
-            >
-              {busy ? "验证中…" : "进入"}
-            </button>
-          </form>
-          {error ? (
-            <p role="alert" className="mt-3 text-sm text-red-600">
-              {error}
-            </p>
-          ) : null}
-          <p className="mt-5 border-t border-line pt-4 text-xs leading-5 text-muted">
-            令牌只存在当前标签页的 sessionStorage，关闭标签页即失效。
-          </p>
         </div>
       </div>
     );
@@ -187,6 +123,11 @@ export default function AdminPage() {
             </h1>
             <p className="mt-3 text-sm text-ink-soft">
               官方主题、草稿和发布状态都在这里。
+              {user ? (
+                <span className="ml-2 font-mono text-xs text-muted">
+                  当前登录：{user.name}
+                </span>
+              ) : null}
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -205,9 +146,10 @@ export default function AdminPage() {
             <button
               type="button"
               onClick={logout}
-              className="border border-line px-5 py-2.5 text-sm text-ink-soft transition hover:border-rule hover:text-foreground"
+              disabled={logoutBusy}
+              className="border border-line px-5 py-2.5 text-sm text-ink-soft transition hover:border-rule hover:text-foreground disabled:opacity-50"
             >
-              退出
+              {logoutBusy ? "退出中…" : "退出"}
             </button>
           </div>
         </div>

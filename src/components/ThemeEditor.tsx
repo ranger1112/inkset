@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { CheckIcon, ChevronLeftIcon } from "@/components/icons";
-import { adminFetch, getAdminToken } from "@/lib/admin-client";
+import { adminFetch } from "@/lib/admin-client";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
 import { seedThemes } from "@/lib/themes";
 import {
@@ -149,14 +149,6 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
 
     let cancelled = false;
     (async () => {
-      if (!getAdminToken()) {
-        if (!cancelled) {
-          setError("请先到 /admin 输入管理员令牌");
-          setLoading(false);
-        }
-        return;
-      }
-
       try {
         const response = await adminFetch(`/api/admin/themes/${themeId}`);
         const data = await response.json();
