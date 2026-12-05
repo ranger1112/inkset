@@ -1,18 +1,46 @@
 import puppeteer from "puppeteer-core";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
-const env = Object.fromEntries(
-  readFileSync(".env", "utf8")
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map((line) => {
-      const index = line.indexOf("=");
-      return [line.slice(0, index), line.slice(index + 1).replace(/^"|"$/g, "")];
-    }),
-);
+function loadEnv() {
+  const text = readFileSync(".env", "utf8");
+  return Object.fromEntries(
+    text
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => {
+        const index = line.indexOf("=");
+        return [
+          line.slice(0, index),
+          line.slice(index + 1).replace(/^"|"$/g, ""),
+        ];
+      }),
+  );
+}
+
+// Chrome 可执行文件：优先用环境变量，否则按平台探测常见安装位置
+const CHROME_CANDIDATES = [
+  process.env.CHROME_PATH,
+  "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+].filter((path) => typeof path === "string" && path.length > 0);
+
+const executablePath = CHROME_CANDIDATES.find((path) => existsSync(path));
+
+if (!executablePath) {
+  console.error(
+    "找不到 Chrome。请设置 CHROME_PATH 环境变量指向可执行文件，或安装 Chrome。",
+  );
+  process.exit(1);
+}
+
+const env = loadEnv();
 
 const browser = await puppeteer.launch({
-  executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  executablePath,
   headless: true,
   args: ["--no-sandbox", "--disable-gpu"],
 });

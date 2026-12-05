@@ -32,6 +32,8 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# 但配置模板要跟着仓库走，别人 clone 后才有的照抄
+!.env.example
 
 # vercel
 .vercel
