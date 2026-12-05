@@ -54,6 +54,15 @@ export async function PUT(
       ? rawStatus
       : existing.status;
 
+  // 先检查再写入：版本历史里同版本内容不同时直接拒绝，避免「已改库再报错」
+  const check = await checkVersionConflict(id, theme.version, theme.tokens);
+  if (!check.ok) {
+    return NextResponse.json(
+      { error: check.error, currentVersion: theme.version },
+      { status: 409 },
+    );
+  }
+
   try {
     const updated = await prisma.theme.update({
       where: { id },
@@ -74,27 +83,14 @@ export async function PUT(
       },
     });
 
-    if (status === "published") {
-      // 同版本内容变化时拒绝，避免静默覆盖历史；内容一致则幂等跳过
-      const check = await checkVersionConflict(
+    // 只有发布态才写版本记录；草稿改动不占用版本历史
+    if (status === "published" && !check.exists) {
+      await recordThemeVersion(
         updated.id,
         updated.version,
         updated.tokens,
+        "Published from admin",
       );
-      if (!check.ok) {
-        return NextResponse.json(
-          { error: check.error, currentVersion: updated.version },
-          { status: 409 },
-        );
-      }
-      if (!check.exists) {
-        await recordThemeVersion(
-          updated.id,
-          updated.version,
-          updated.tokens,
-          "Published from admin",
-        );
-      }
     }
 
     return NextResponse.json({ theme: updated });

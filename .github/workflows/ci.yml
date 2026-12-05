@@ -9,6 +9,26 @@ jobs:
   verify:
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: wechat_themes
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wechat_themes"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      # 仅用于 CI 的一次性凭据，不是真实密钥
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wechat_themes?schema=public
+      ADMIN_TOKEN: ci-only-admin-token-not-a-secret
+
     steps:
       - uses: actions/checkout@v7
 
@@ -35,5 +55,37 @@ jobs:
       - name: Protocol and security checks
         run: npm run check
 
+      - name: Apply database migrations
+        run: npx prisma migrate deploy
+
+      - name: Seed database
+        run: npm run db:seed
+
       - name: Build
         run: npm run build
+
+      - name: Start server
+        run: |
+          npm start > /tmp/server.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:3000/api/themes > /dev/null; then
+              echo "server ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "server failed to start"
+          cat /tmp/server.log
+          exit 1
+
+      - name: End-to-end tests
+        run: npx tsx scripts/e2e-admin.ts
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+
+      - name: Upload server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-log
+          path: /tmp/server.log
