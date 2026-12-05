@@ -1,0 +1,354 @@
+"use client";
+
+import type { ThemeTokens } from "@/lib/theme-schema";
+
+/**
+ * 协议只接受这 4 个预置字体栈，逐字符一致。
+ * 微调面板不能开放任意字体名，否则 @font-face 外联的口子就开了。
+ */
+const FONT_STACKS = [
+  {
+    label: "系统无衬线",
+    value:
+      "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
+  },
+  {
+    label: "等宽",
+    value: "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace",
+  },
+  { label: "衬线", value: "Georgia, 'Times New Roman', serif" },
+  { label: "系统 UI", value: "system-ui, -apple-system, sans-serif" },
+];
+
+const FONT_WEIGHTS = ["normal", "bold", "500", "600", "700", "800", "900"];
+
+type Props = {
+  tokens: ThemeTokens;
+  onChange: (next: ThemeTokens) => void;
+  onReset: () => void;
+  dirty: boolean;
+};
+
+/** 从 "16px" / "1.8" 里拆出数值与单位 */
+function splitLength(value: string | undefined, fallback: string) {
+  const raw = (value ?? fallback).trim();
+  const match = raw.match(/^(-?\d+(?:\.\d+)?)(px|em|rem|%)?$/);
+  if (!match) return { number: fallback.replace(/[^\d.]/g, ""), unit: "px" };
+  return { number: match[1], unit: match[2] ?? "" };
+}
+
+function ColorInput({
+  label,
+  value,
+  onChange,
+  hint,
+}: {
+  label: string;
+  value: string | undefined;
+  onChange: (next: string) => void;
+  hint?: string;
+}) {
+  // 只有 #rrggbb 能直接填进 <input type="color">，其它写法给个白色兜底
+  const swatch = /^#[0-9a-fA-F]{6}$/.test(value ?? "") ? value! : "#ffffff";
+
+  return (
+    <label className="block">
+      <span className="mb-1 flex items-baseline justify-between gap-2">
+        <span className="text-[11px] text-ink-soft">{label}</span>
+        {hint ? <span className="text-[10px] text-muted">{hint}</span> : null}
+      </span>
+      <div className="flex items-stretch border border-line bg-background">
+        <input
+          type="color"
+          value={swatch}
+          onChange={(event) => onChange(event.target.value)}
+          aria-label={`${label}颜色`}
+          className="h-8 w-9 shrink-0 cursor-pointer border-0 bg-transparent p-1"
+        />
+        <input
+          type="text"
+          value={value ?? ""}
+          onChange={(event) => onChange(event.target.value)}
+          className="h-8 min-w-0 flex-1 border-l border-line bg-transparent px-2 font-mono text-[11px] outline-none focus:border-accent"
+        />
+      </div>
+    </label>
+  );
+}
+
+function LengthInput({
+  label,
+  value,
+  onChange,
+  units = ["px", "em", "rem"],
+}: {
+  label: string;
+  value: string | undefined;
+  onChange: (next: string) => void;
+  units?: string[];
+}) {
+  const { number, unit } = splitLength(value, "16px");
+
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[11px] text-ink-soft">{label}</span>
+      <div className="flex border border-line bg-background">
+        <input
+          type="number"
+          value={number}
+          onChange={(event) => onChange(`${event.target.value}${unit}`)}
+          className="h-8 min-w-0 flex-1 bg-transparent px-2 font-mono text-[11px] outline-none focus:border-accent"
+        />
+        <select
+          value={unit}
+          onChange={(event) => onChange(`${number}${event.target.value}`)}
+          className="h-8 shrink-0 border-l border-line bg-transparent px-1 font-mono text-[11px] outline-none"
+        >
+          {units.map((item) => (
+            <option key={item} value={item}>
+              {item}
+            </option>
+          ))}
+        </select>
+      </div>
+    </label>
+  );
+}
+
+function Group({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <details open className="border-b border-line py-3 last:border-b-0">
+      <summary className="cursor-pointer text-xs font-medium text-ink-soft">
+        {title}
+      </summary>
+      <div className="mt-3 grid grid-cols-2 gap-3">{children}</div>
+    </details>
+  );
+}
+
+export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
+  function patch(fn: (draft: ThemeTokens) => void) {
+    // 结构化克隆一层，避免直接改父组件持有的对象
+    const next = JSON.parse(JSON.stringify(tokens)) as ThemeTokens;
+    fn(next);
+    onChange(next);
+  }
+
+  return (
+    <div className="border border-line bg-card">
+      <div className="flex items-center justify-between border-b border-rule px-4 py-3">
+        <span className="eyebrow">主题细节</span>
+        <button
+          type="button"
+          onClick={onReset}
+          disabled={!dirty}
+          className="text-[11px] text-muted transition hover:text-foreground disabled:opacity-40"
+        >
+          恢复原样
+        </button>
+      </div>
+
+      <div className="max-h-[560px] overflow-y-auto px-4">
+        <Group title="正文">
+          <label className="col-span-2 block">
+            <span className="mb-1 block text-[11px] text-ink-soft">字体</span>
+            <select
+              value={tokens.page.fontFamily ?? FONT_STACKS[0].value}
+              onChange={(event) =>
+                patch((draft) => {
+                  draft.page.fontFamily = event.target.value;
+                })
+              }
+              className="h-8 w-full border border-line bg-background px-2 text-[11px] outline-none focus:border-accent"
+            >
+              {FONT_STACKS.map((stack) => (
+                <option key={stack.label} value={stack.value}>
+                  {stack.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <LengthInput
+            label="字号"
+            value={tokens.page.fontSize}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.page.fontSize = next;
+              })
+            }
+          />
+          <LengthInput
+            label="行高"
+            value={tokens.page.lineHeight}
+            units={["", "px", "em", "rem"]}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.page.lineHeight = next;
+              })
+            }
+          />
+          <ColorInput
+            label="文字颜色"
+            value={tokens.page.color}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.page.color = next;
+              })
+            }
+          />
+          <ColorInput
+            label="页面背景"
+            value={tokens.page.background}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.page.background = next;
+              })
+            }
+          />
+        </Group>
+
+        <Group title="标题">
+          <LengthInput
+            label="h2 字号"
+            value={tokens.headings.h2.fontSize}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.headings.h2.fontSize = next;
+              })
+            }
+          />
+          <label className="block">
+            <span className="mb-1 block text-[11px] text-ink-soft">h2 字重</span>
+            <select
+              value={tokens.headings.h2.fontWeight ?? "700"}
+              onChange={(event) =>
+                patch((draft) => {
+                  draft.headings.h2.fontWeight = event.target.value;
+                })
+              }
+              className="h-8 w-full border border-line bg-background px-2 text-[11px] outline-none focus:border-accent"
+            >
+              {FONT_WEIGHTS.map((weight) => (
+                <option key={weight} value={weight}>
+                  {weight}
+                </option>
+              ))}
+            </select>
+          </label>
+          <ColorInput
+            label="标题颜色"
+            value={tokens.headings.h2.color}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.headings.h1.color = next;
+                draft.headings.h2.color = next;
+                draft.headings.h3.color = next;
+              })
+            }
+          />
+          <LengthInput
+            label="标题行高"
+            value={tokens.headings.h2.lineHeight}
+            units={["", "px", "em", "rem"]}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.headings.h2.lineHeight = next;
+              })
+            }
+          />
+        </Group>
+
+        <Group title="段落">
+          <LengthInput
+            label="段间距（上）"
+            value={tokens.paragraph.margin?.split(/\s+/)[0]}
+            onChange={(next) =>
+              patch((draft) => {
+                const parts = (draft.paragraph.margin ?? "0 0 16px").split(/\s+/);
+                parts[0] = next;
+                draft.paragraph.margin = parts.join(" ");
+              })
+            }
+          />
+          <LengthInput
+            label="段间距（下）"
+            value={tokens.paragraph.margin?.split(/\s+/).slice(-1)[0]}
+            onChange={(next) =>
+              patch((draft) => {
+                const parts = (draft.paragraph.margin ?? "0 0 16px").split(/\s+/);
+                if (parts.length === 1) parts.push(next);
+                else parts[parts.length - 1] = next;
+                draft.paragraph.margin = parts.join(" ");
+              })
+            }
+          />
+        </Group>
+
+        <Group title="链接">
+          <ColorInput
+            label="链接颜色"
+            value={tokens.link.color}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.link.color = next;
+              })
+            }
+          />
+        </Group>
+
+        <Group title="引用">
+          <ColorInput
+            label="文字颜色"
+            value={tokens.blockquote.color}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.blockquote.color = next;
+              })
+            }
+          />
+          <ColorInput
+            label="背景"
+            value={tokens.blockquote.background}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.blockquote.background = next;
+              })
+            }
+          />
+        </Group>
+
+        <Group title="行内代码">
+          <ColorInput
+            label="背景"
+            value={tokens.inlineCode.background}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.inlineCode.background = next;
+              })
+            }
+          />
+          <ColorInput
+            label="文字颜色"
+            value={tokens.inlineCode.color}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.inlineCode.color = next;
+              })
+            }
+          />
+        </Group>
+      </div>
+
+      <p className="border-t border-line px-4 py-2.5 text-[10px] leading-4 text-muted">
+        所有改动都要通过主题协议白名单校验，非法值会在预览时被拒绝。
+      </p>
+    </div>
+  );
+}

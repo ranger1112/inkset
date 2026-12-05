@@ -14,13 +14,29 @@ import {
 } from "./AuthCard";
 
 type FavoriteItem = { slug: string; name: string; description: string };
+type VariantItem = {
+  id: string;
+  name: string;
+  baseSlug: string;
+  updatedAt: string;
+};
+
+function formatDate(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
+    date.getDate(),
+  ).padStart(2, "0")}`;
+}
 
 export function AccountClient({
   user,
   favorites,
+  variants,
 }: {
   user: PublicUser;
   favorites: FavoriteItem[];
+  variants: VariantItem[];
 }) {
   const router = useRouter();
 
@@ -36,6 +52,26 @@ export function AccountClient({
   const [passwordNotice, setPasswordNotice] = useState("");
 
   const [logoutBusy, setLogoutBusy] = useState(false);
+  const [variantError, setVariantError] = useState("");
+
+  async function removeVariant(id: string) {
+    setVariantError("");
+    try {
+      const response = await fetch(`/api/variants/${id}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        setVariantError(
+          typeof data.error === "string" ? data.error : "删除失败",
+        );
+        return;
+      }
+      router.refresh();
+    } catch (error) {
+      setVariantError(error instanceof Error ? error.message : String(error));
+    }
+  }
 
   async function saveName(event: FormEvent) {
     event.preventDefault();
@@ -206,6 +242,57 @@ export function AccountClient({
         </form>
         {passwordError ? <ErrorBox>{passwordError}</ErrorBox> : null}
         {passwordNotice ? <NoticeBox>{passwordNotice}</NoticeBox> : null}
+      </section>
+
+      <section className="mt-12 border-t border-line pt-8">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="text-sm font-semibold">我的风格</h2>
+          <span className="eyebrow">{variants.length} 个</span>
+        </div>
+        <p className="mt-2 text-xs leading-5 text-muted">
+          在主题详情点「使用排版」微调后保存，就会出现在这里。
+        </p>
+
+        {variants.length === 0 ? (
+          <p className="mt-4 border border-dashed border-line-strong px-5 py-10 text-center text-sm text-muted">
+            还没有保存过风格。去{" "}
+            <Link href="/" className={secondaryLinkClass}>
+              画廊
+            </Link>{" "}
+            挑一套主题开始调。
+          </p>
+        ) : (
+          <ul className="mt-4 divide-y divide-line border-y border-line">
+            {variants.map((item) => (
+              <li key={item.id} className="flex items-baseline justify-between gap-4 py-4">
+                <span className="min-w-0">
+                  <span className="display block truncate text-base font-bold">
+                    {item.name}
+                  </span>
+                  <span className="mt-1 block font-mono text-[11px] text-muted">
+                    基于 /{item.baseSlug} · {formatDate(item.updatedAt)}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  <Link
+                    href={`/typeset/${item.baseSlug}?variant=${item.id}`}
+                    className="inline-flex min-h-11 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  >
+                    继续编辑
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => removeVariant(item.id)}
+                    className="inline-flex min-h-11 items-center px-2 text-xs text-muted transition hover:text-red-600"
+                  >
+                    删除
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {variantError ? <ErrorBox>{variantError}</ErrorBox> : null}
       </section>
 
       <section className="mt-12 border-t border-line pt-8">

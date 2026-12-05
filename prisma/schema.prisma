@@ -8,20 +8,21 @@ datasource db {
 }
 
 model User {
-  id              String      @id @default(cuid())
-  email           String?     @unique
+  id              String        @id @default(cuid())
+  email           String?       @unique
   name            String
   avatar          String?
-  role            String      @default("user") // user | creator | admin
+  role            String        @default("user") // user | creator | admin
   passwordHash    String? // scrypt 自描述格式；null 表示历史行或未设密码
   emailVerifiedAt DateTime?
-  createdAt       DateTime    @default(now())
+  createdAt       DateTime      @default(now())
   // 带默认值才能给历史行补列；@updatedAt 仍然负责后续自动更新
-  updatedAt       DateTime    @default(now()) @updatedAt
+  updatedAt       DateTime      @default(now()) @updatedAt
   themes          Theme[]
   sessions        Session[]
   authTokens      AuthToken[]
   favorites       Favorite[]
+  variants        UserVariant[]
 }
 
 model Session {
@@ -111,4 +112,23 @@ model Favorite {
   @@unique([guestId, themeId])
   @@index([themeId])
   @@index([guestId])
+}
+
+/**
+ * 用户基于某个主题微调出来的私有风格。
+ * 故意不复用 Theme：Theme 的 ownerType 是 official | community，
+ * 社区主题要走审核进画廊；而个人风格是私有的，不该出现在画廊里。
+ * 用户想把某个风格公开时，走「投稿」另建一条 Theme。
+ */
+model UserVariant {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  baseSlug  String // 基于哪个公开主题调的
+  name      String
+  tokens    Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, updatedAt])
 }

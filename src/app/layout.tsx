@@ -41,19 +41,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               </p>
             </div>
             <div className="flex items-center gap-2 text-xs text-muted">
-              <Link
-                href="/"
-                className="inline-flex min-h-11 items-center px-2 transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-              >
-                画廊
-              </Link>
-              <Link
-                href="/admin"
-                className="inline-flex min-h-11 items-center px-2 transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-              >
-                管理
-              </Link>
-              <span className="eyebrow !text-[10px]">P0 · 2026</span>
+              <span className="eyebrow !text-[10px]">P1 · 2026</span>
             </div>
           </div>
         </footer>

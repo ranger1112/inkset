@@ -87,6 +87,15 @@ export default async function ThemeDetailPage({
           </dl>
 
           <div className="mt-8 space-y-3">
+            <Link
+              href={`/typeset/${theme.slug}`}
+              className="flex h-12 w-full items-center justify-between gap-2 border border-rule bg-accent px-5 text-sm font-medium text-background transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              <span>使用排版</span>
+              <span aria-hidden className="font-mono text-xs opacity-80">
+                {">"}
+              </span>
+            </Link>
             <ThemeDownloadButton slug={theme.slug} />
             <ThemeFavoriteButton slug={theme.slug} initialCount={theme.favorites} />
             <p className="text-xs leading-5 text-muted">
