@@ -54,13 +54,29 @@ export const changePasswordSchema = z.object({
 export const profileSchema = z.object({ name: nameSchema });
 
 /**
- * 只接受站内相对路径。`//evil.com`、`https://evil`、`/\evil`
- * 都会被判为不安全，回退到 fallback。
+ * 只接受站内相对路径。
+ *
+ * 拦截：
+ * - `//evil.com`、`https://evil`、`/\evil`
+ * - **控制字符**：`/%09/evil.com` 解码后是 `/\t/evil.com`，而 WHATWG
+ *   URL 解析器会剥掉 tab / LF / CR，结果被解析成 `http://evil.com`——
+ *   这是一个能绕过前面几条检查的真实开放重定向。
+ * - 最后用一个占位 origin 解析一遍，确认没有跑到别的域
  */
 export function safeNextPath(value: unknown, fallback = "/"): string {
   if (typeof value !== "string") return fallback;
+
+  if (/[\u0000-\u001f\u007f]/.test(value)) return fallback;
   if (!value.startsWith("/")) return fallback;
   if (value.startsWith("//")) return fallback;
   if (value.includes("\\")) return fallback;
-  return value;
+
+  try {
+    const base = "https://placeholder.invalid";
+    const url = new URL(value, base);
+    if (url.origin !== base) return fallback;
+    return url.pathname + url.search + url.hash;
+  } catch {
+    return fallback;
+  }
 }

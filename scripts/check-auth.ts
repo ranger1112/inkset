@@ -108,6 +108,13 @@ async function main() {
   check("非字符串回退", safeNextPath(undefined) === "/");
   check("自定义 fallback 生效", safeNextPath("//evil", "/login") === "/login");
 
+  // 控制字符会被 WHATWG URL 解析器剥掉，从而把 /<TAB>/evil.com 解析成 http://evil.com
+  check("制表符绕过拒绝", safeNextPath("/\t/evil.com") === "/");
+  check("换行符绕过拒绝", safeNextPath("/\n/evil.com") === "/");
+  check("回车符绕过拒绝", safeNextPath("/\r/evil.com") === "/");
+  check("NUL 字节绕过拒绝", safeNextPath("/\u0000/evil.com") === "/");
+  check("DEL 字节绕过拒绝", safeNextPath("/\u007f/evil.com") === "/");
+
   // —— 调试链接开关（生产环境必须关闭） ——
   const savedEnv = {
     NODE_ENV: process.env.NODE_ENV,
@@ -147,10 +154,10 @@ async function main() {
   });
 
   delete process.env.TRUST_PROXY;
-  check("未声明代理时忽略 X-Forwarded-For", getClientKey(spoofed) === "local");
+  check("未声明代理时返回 null（不共享桶）", getClientKey(spoofed) === null);
 
   process.env.TRUST_PROXY = "0";
-  check("TRUST_PROXY=0 时忽略转发头", getClientKey(spoofed) === "local");
+  check("TRUST_PROXY=0 时返回 null", getClientKey(spoofed) === null);
 
   process.env.TRUST_PROXY = "1";
   check("声明代理后采信 X-Forwarded-For", getClientKey(spoofed) === "1.2.3.4");
@@ -158,7 +165,7 @@ async function main() {
   const invalidIp = new Request("http://localhost/", {
     headers: { "x-forwarded-for": "not-an-ip" },
   });
-  check("非法 IP 回落到 local", getClientKey(invalidIp) === "local");
+  check("非法 IP 返回 null", getClientKey(invalidIp) === null);
 
   const realIpOnly = new Request("http://localhost/", {
     headers: { "x-real-ip": "5.6.7.8" },

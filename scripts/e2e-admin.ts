@@ -105,6 +105,22 @@ async function main() {
   const republished = await republish.json();
   check("同版本重复发布幂等", republish.status === 200 && republished.createdVersion === false, republished);
 
+  // 4.1 下架再重新发布：无 body 的写接口也要能过 Content-Type 检查
+  const unpublish = await fetch(`${BASE}/api/admin/themes/${id}/unpublish`, {
+    method: "POST",
+    headers: headers(),
+  });
+  const unpublished = await unpublish.json();
+  check("下架 200", unpublish.status === 200, { status: unpublish.status, body: unpublished });
+  // 撤回是 published → draft，不是 taken_down
+  check("状态回到 draft", unpublished.theme?.status === "draft", unpublished.theme?.status);
+
+  const publishAgain = await fetch(`${BASE}/api/admin/themes/${id}/publish`, {
+    method: "POST",
+    headers: headers(),
+  });
+  check("重新发布 200", publishAgain.status === 200, publishAgain.status);
+
   // 5. 公开接口
   const list = await fetch(`${BASE}/api/themes?pageSize=5`);
   const listed = await list.json();

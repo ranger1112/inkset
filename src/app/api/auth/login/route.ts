@@ -65,12 +65,9 @@ export async function POST(req: Request) {
   const passwordOk = await verifyPassword(password, storedHash);
 
   if (!user || !user.email || !user.passwordHash || !passwordOk) {
-    const decision = recordLoginFailure(req, email);
-    if (!decision.ipAllowed || !decision.emailAllowed) {
-      const retryAfter = decision.decisions.find((item) => !item.allowed);
-      if (retryAfter && !retryAfter.allowed) {
-        return rateLimitedResponse(retryAfter.retryAfterMs);
-      }
+    const locked = recordLoginFailure(req, email);
+    if (locked.length > 0) {
+      return rateLimitedResponse(locked[0].retryAfterMs);
     }
     return NextResponse.json({ error: "邮箱或密码不正确" }, { status: 401 });
   }

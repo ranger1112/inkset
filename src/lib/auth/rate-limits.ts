@@ -9,6 +9,11 @@ import { getClientKey } from "@/lib/request-identity";
  * - FailureLimiter：只统计失败（登录密码错、令牌无效）
  * - QuotaLimiter：每次尝试都计数（注册、找回密码、重发验证）
  *
+ * **按 IP 的限流只在能拿到可信 IP 时才生效**（`getClientKey` 返回
+ * null 就跳过）。直连部署拿不到可信 IP，此时只有按邮箱 / 用户的
+ * 维度在挡——这比「所有匿名请求共用一个桶」安全得多，后者会让
+ * 任何人用 10 个请求把全站锁死。
+ *
  * 和 rate-limit.ts 一样是进程内实现：重启清零、多实例不共享。
  * 真正的兜底是数据库唯一约束与令牌单次消费。
  */
@@ -24,13 +29,13 @@ const loginEmailLimiter = new FailureLimiter({
   lockoutMs: 15 * 60_000,
 });
 
-const registerLimiter = new QuotaLimiter({
+const registerIpLimiter = new QuotaLimiter({
   maxFailures: 5,
   windowMs: 60 * 60_000,
   lockoutMs: 0,
 });
 
-const forgotLimiter = new QuotaLimiter({
+const forgotEmailLimiter = new QuotaLimiter({
   maxFailures: 3,
   windowMs: 15 * 60_000,
   lockoutMs: 0,
@@ -42,16 +47,22 @@ const forgotIpLimiter = new QuotaLimiter({
   lockoutMs: 0,
 });
 
-const tokenLimiter = new FailureLimiter({
+const tokenIpLimiter = new FailureLimiter({
   maxFailures: 10,
   windowMs: 15 * 60_000,
   lockoutMs: 15 * 60_000,
 });
 
-const guestFavoriteLimiter = new QuotaLimiter({
+const guestFavoriteIpLimiter = new QuotaLimiter({
   maxFailures: 30,
   windowMs: 60 * 60_000,
   lockoutMs: 0,
+});
+
+const changePasswordLimiter = new FailureLimiter({
+  maxFailures: 5,
+  windowMs: 15 * 60_000,
+  lockoutMs: 15 * 60_000,
 });
 
 export function rateLimitedResponse(retryAfterMs: number) {
@@ -64,34 +75,47 @@ export function rateLimitedResponse(retryAfterMs: number) {
   );
 }
 
-/** 登录前检查：IP 与邮箱两个维度都不能被锁 */
+/** 登录前检查：有可信 IP 就查 IP 桶，邮箱维度始终生效 */
 export function checkLoginAllowed(req: Request, email: string): NextResponse | null {
-  const ipKey = `ip:${getClientKey(req)}`;
-  const emailKey = `email:${email}`;
+  const ip = getClientKey(req);
+  if (ip) {
+    const decision = loginIpLimiter.check(`ip:${ip}`);
+    if (!decision.allowed) return rateLimitedResponse(decision.retryAfterMs);
+  }
 
-  const ip = loginIpLimiter.check(ipKey);
-  if (!ip.allowed) return rateLimitedResponse(ip.retryAfterMs);
-
-  const byEmail = loginEmailLimiter.check(emailKey);
+  const byEmail = loginEmailLimiter.check(`email:${email}`);
   if (!byEmail.allowed) return rateLimitedResponse(byEmail.retryAfterMs);
 
   return null;
 }
 
 export function recordLoginFailure(req: Request, email: string) {
-  const ip = loginIpLimiter.recordFailure(`ip:${getClientKey(req)}`);
+  const decisions: { allowed: boolean; retryAfterMs: number }[] = [];
+
+  const ip = getClientKey(req);
+  if (ip) {
+    const decision = loginIpLimiter.recordFailure(`ip:${ip}`);
+    if (!decision.allowed) decisions.push(decision);
+  }
+
   const byEmail = loginEmailLimiter.recordFailure(`email:${email}`);
-  return { ipAllowed: ip.allowed, emailAllowed: byEmail.allowed, decisions: [ip, byEmail] };
+  if (!byEmail.allowed) decisions.push(byEmail);
+
+  return decisions;
 }
 
 export function recordLoginSuccess(req: Request, email: string) {
   loginEmailLimiter.recordSuccess(`email:${email}`);
-  loginIpLimiter.recordSuccess(`ip:${getClientKey(req)}`);
+  const ip = getClientKey(req);
+  if (ip) loginIpLimiter.recordSuccess(`ip:${ip}`);
 }
 
+/** 注册：只有可信 IP 才能按 IP 限流；拿不到就放开（邮箱唯一约束兜底） */
 export function checkRegisterAllowed(req: Request): NextResponse | null {
-  const key = `ip:${getClientKey(req)}`;
-  const decision = registerLimiter.consume(key);
+  const ip = getClientKey(req);
+  if (!ip) return null;
+
+  const decision = registerIpLimiter.consume(`ip:${ip}`);
   if (!decision.allowed) return rateLimitedResponse(decision.retryAfterMs);
   return null;
 }
@@ -100,36 +124,57 @@ export function checkForgotAllowed(
   req: Request,
   email: string,
 ): NextResponse | null {
-  const ipKey = `ip:${getClientKey(req)}`;
-  const emailKey = `email:${email}`;
-
-  const byEmail = forgotLimiter.consume(emailKey);
+  const byEmail = forgotEmailLimiter.consume(`email:${email}`);
   if (!byEmail.allowed) return rateLimitedResponse(byEmail.retryAfterMs);
 
-  const byIp = forgotIpLimiter.consume(ipKey);
-  if (!byIp.allowed) return rateLimitedResponse(byIp.retryAfterMs);
+  const ip = getClientKey(req);
+  if (ip) {
+    const byIp = forgotIpLimiter.consume(`ip:${ip}`);
+    if (!byIp.allowed) return rateLimitedResponse(byIp.retryAfterMs);
+  }
 
   return null;
 }
 
 export function checkTokenAttempt(req: Request): NextResponse | null {
-  const key = `ip:${getClientKey(req)}`;
-  const decision = tokenLimiter.check(key);
+  const ip = getClientKey(req);
+  if (!ip) return null;
+
+  const decision = tokenIpLimiter.check(`ip:${ip}`);
   if (!decision.allowed) return rateLimitedResponse(decision.retryAfterMs);
   return null;
 }
 
 export function recordTokenFailure(req: Request) {
-  tokenLimiter.recordFailure(`ip:${getClientKey(req)}`);
+  const ip = getClientKey(req);
+  if (ip) tokenIpLimiter.recordFailure(`ip:${ip}`);
 }
 
 export function recordTokenSuccess(req: Request) {
-  tokenLimiter.recordSuccess(`ip:${getClientKey(req)}`);
+  const ip = getClientKey(req);
+  if (ip) tokenIpLimiter.recordSuccess(`ip:${ip}`);
 }
 
 export function checkGuestFavoriteAllowed(req: Request): NextResponse | null {
-  const key = `ip:${getClientKey(req)}`;
-  const decision = guestFavoriteLimiter.consume(key);
+  const ip = getClientKey(req);
+  if (!ip) return null;
+
+  const decision = guestFavoriteIpLimiter.consume(`ip:${ip}`);
   if (!decision.allowed) return rateLimitedResponse(decision.retryAfterMs);
   return null;
+}
+
+/** 改密时的当前密码校验：按用户限流，防止会话被偷后暴力试密码 */
+export function checkChangePasswordAllowed(userId: string): NextResponse | null {
+  const decision = changePasswordLimiter.check(`user:${userId}`);
+  if (!decision.allowed) return rateLimitedResponse(decision.retryAfterMs);
+  return null;
+}
+
+export function recordChangePasswordFailure(userId: string) {
+  changePasswordLimiter.recordFailure(`user:${userId}`);
+}
+
+export function recordChangePasswordSuccess(userId: string) {
+  changePasswordLimiter.recordSuccess(`user:${userId}`);
 }

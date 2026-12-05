@@ -8,7 +8,12 @@
  */
 export async function adminFetch(input: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
-  if (init.body && !headers.has("Content-Type")) {
+  const method = (init.method ?? "GET").toUpperCase();
+
+  // 所有写方法都要带 JSON Content-Type 和请求体：
+  // 后台路由统一要求 application/json，而 unpublish 这类调用本来
+  // 没有 body，不带头会被 415 挡掉。
+  if (method !== "GET" && method !== "HEAD" && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -16,6 +21,7 @@ export async function adminFetch(input: string, init: RequestInit = {}) {
     credentials: "same-origin",
     ...init,
     headers,
+    body: init.body ?? (method !== "GET" && method !== "HEAD" ? "{}" : undefined),
   });
 
   if (response.status === 401 && typeof window !== "undefined") {
