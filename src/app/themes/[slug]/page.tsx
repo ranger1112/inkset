@@ -10,6 +10,15 @@ import type { ThemeTokens } from "@/lib/theme-schema";
 
 export const dynamic = "force-dynamic";
 
+const CATEGORY_LABELS: Record<string, string> = {
+  minimal: "极简",
+  tech: "技术",
+  magazine: "杂志",
+  warm: "暖色",
+  dark: "暗色",
+  other: "其他",
+};
+
 export default async function ThemeDetailPage({
   params,
 }: {
@@ -28,93 +37,89 @@ export default async function ThemeDetailPage({
   });
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-5 pb-16 pt-8">
-      <Link
-        href="/"
-        className="inline-flex items-center gap-1 text-sm text-ink-soft transition hover:text-accent"
-      >
-        <ChevronLeftIcon className="h-4 w-4" />
-        返回画廊
-      </Link>
+    <div className="mx-auto w-full max-w-6xl px-5 pb-20 pt-8">
+      <div className="flex items-center justify-between border-b border-line pb-4">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-xs text-ink-soft transition hover:text-foreground"
+        >
+          <ChevronLeftIcon className="h-3.5 w-3.5" />
+          返回索引
+        </Link>
+        <span className="eyebrow">主题档案 · {theme.slug}</span>
+      </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-8">
-        {/* 手机端先看信息，桌面端信息在右 */}
-        <aside className="order-1 space-y-5 lg:order-2">
-          <div className="rounded-frame border border-line bg-card p-6 shadow-soft">
-            <div className="flex items-center gap-2">
-              <span className="rounded-full bg-accent px-2.5 py-1 text-xs text-white">
+      <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <aside className="order-1 lg:order-2">
+          <header>
+            <div className="flex items-center gap-3">
+              <span className="eyebrow !text-accent">
                 {theme.ownerType === "official" ? "官方" : "社区"}
               </span>
-              <span className="font-mono text-xs text-muted">v{theme.version}</span>
               {theme.category ? (
-                <span className="rounded-full border border-line px-2 py-1 text-xs text-ink-soft">
-                  {theme.category}
+                <span className="eyebrow">
+                  {CATEGORY_LABELS[theme.category] ?? theme.category}
                 </span>
               ) : null}
+              <span className="h-px flex-1 bg-line" />
             </div>
 
-            <h1 className="mt-4 text-3xl font-bold leading-tight tracking-tight">
+            <h1 className="display mt-4 text-[2.4rem] font-bold leading-[1.1] tracking-tight">
               {theme.name}
             </h1>
-            <p className="mt-3 text-sm leading-7 text-ink-soft">
+            <p className="mt-4 text-sm leading-7 text-ink-soft">
               {theme.description}
             </p>
+          </header>
 
-            <dl className="mt-6 grid grid-cols-2 gap-3 text-sm">
-              <MetaCell label="价格" value={theme.price === 0 ? "免费" : `¥${(theme.price / 100).toFixed(2)}`} />
-              <MetaCell label="许可证" value={theme.license} />
-              <MetaCell label="下载" value={theme.downloads} mono />
-              <MetaCell label="收藏" value={theme.favorites} mono />
-            </dl>
+          <dl className="mt-8 divide-y divide-line border-y border-rule">
+            <Row label="价格" value={theme.price === 0 ? "免费" : `¥${(theme.price / 100).toFixed(2)}`} />
+            <Row label="许可证" value={theme.license} />
+            <Row label="版本" value={`v${theme.version}`} mono />
+            <Row label="下载" value={theme.downloads} mono />
+            <Row label="收藏" value={theme.favorites} mono />
+            <Row label="平台" value={theme.platform} mono />
+            <Row label="协议" value={`schema v${theme.schemaVersion}`} mono />
+          </dl>
 
-            <div className="mt-6">
-              <ThemeDownloadButton slug={theme.slug} />
-            </div>
+          <div className="mt-8">
+            <ThemeDownloadButton slug={theme.slug} />
             <p className="mt-3 text-xs leading-5 text-muted">
-              下载后是一个 JSON 主题文件，可以导入任何支持该格式的排版工具。
+              下载后是一个 JSON 主题文件，可导入任何支持该格式的排版工具。
             </p>
           </div>
 
-          <div className="rounded-2xl border border-line bg-card p-5 shadow-soft">
-            <p className="text-xs font-medium uppercase tracking-[0.2em] text-muted">
-              Tags
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-8">
+            <p className="eyebrow">标签</p>
+            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
               {theme.tags.map((tag) => (
                 <Link
                   key={tag}
                   href={`/?tag=${encodeURIComponent(tag)}`}
-                  className="rounded-full border border-line bg-background px-3 py-1 text-xs text-ink-soft transition hover:border-accent hover:text-accent"
+                  className="text-xs text-ink-soft underline decoration-line-strong decoration-1 underline-offset-4 transition hover:text-accent hover:decoration-accent"
                 >
                   {tag}
                 </Link>
               ))}
             </div>
-            <p className="mt-4 border-t border-line/70 pt-3 text-xs leading-5 text-muted">
-              平台 <span className="font-mono text-ink-soft">{theme.platform}</span>
-              {" · "}协议版本{" "}
-              <span className="font-mono text-ink-soft">
-                schema v{theme.schemaVersion}
-              </span>
-            </p>
           </div>
         </aside>
 
-        <div className="order-2 rounded-frame border border-line bg-[#e9e4d9] p-5 shadow-soft sm:p-9 lg:order-1">
-          <div className="mb-4 flex items-center justify-between px-1">
-            <p className="text-xs font-medium uppercase tracking-[0.22em] text-ink-soft">
-              Live Preview
-            </p>
-            <p className="text-xs text-muted">390px · 模拟手机阅读</p>
+        <div className="order-2 lg:order-1">
+          <div className="flex items-center justify-between border-b border-rule pb-2">
+            <span className="eyebrow">实样预览</span>
+            <span className="eyebrow">390px 手机宽度</span>
           </div>
-          <ThemePreview html={html} />
+          <div className="mt-5 bg-[#e8e3d7] p-5 sm:p-9">
+            <ThemePreview html={html} />
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-function MetaCell({
+function Row({
   label,
   value,
   mono = false,
@@ -124,13 +129,9 @@ function MetaCell({
   mono?: boolean;
 }) {
   return (
-    <div className="rounded-xl border border-line/80 bg-background/70 px-3.5 py-2.5">
-      <dt className="text-[11px] text-muted">{label}</dt>
-      <dd
-        className={`mt-0.5 text-sm font-medium ${
-          mono ? "font-mono" : ""
-        }`}
-      >
+    <div className="flex items-baseline justify-between gap-4 py-2.5">
+      <dt className="eyebrow">{label}</dt>
+      <dd className={`text-sm font-medium ${mono ? "font-mono text-xs" : ""}`}>
         {value}
       </dd>
     </div>

@@ -40,10 +40,15 @@ export function ThemeDownloadButton({ slug }: { slug: string }) {
         type="button"
         onClick={download}
         disabled={busy}
-        className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent text-sm font-semibold text-white shadow-soft transition hover:bg-accent-strong disabled:opacity-60"
+        className="group inline-flex h-12 w-full items-center justify-between gap-2 border border-rule bg-foreground px-5 text-sm font-medium text-background transition hover:bg-accent-strong disabled:opacity-60"
       >
-        <DownloadIcon className="h-4 w-4" />
-        {busy ? "下载中…" : "下载主题 JSON"}
+        <span className="inline-flex items-center gap-2">
+          <DownloadIcon className="h-4 w-4" />
+          {busy ? "下载中…" : "下载主题 JSON"}
+        </span>
+        <span className="font-mono text-[10px] opacity-60 transition group-hover:translate-x-0.5">
+          .json
+        </span>
       </button>
       {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}
     </div>

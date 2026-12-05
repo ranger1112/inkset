@@ -24,145 +24,149 @@ const CATEGORY_LABELS: Record<string, string> = {
   other: "其他",
 };
 
-export function ThemeCard({ theme }: { theme: ThemeCardTheme }) {
+export function ThemeCard({
+  theme,
+  catalog,
+}: {
+  theme: ThemeCardTheme;
+  catalog: string;
+}) {
   const tokens = theme.tokens as ThemeTokens;
   const accent =
     tokens.headings.h2.borderLeft?.split(" ").pop() ||
     tokens.link.color ||
-    "#2f6f68";
+    "#1f4f49";
   const quoteBorder = tokens.blockquote.borderLeft?.split(" ").pop() || accent;
 
   return (
-    <Link
-      href={`/themes/${theme.slug}`}
-      className="group flex flex-col overflow-hidden rounded-card border border-line bg-card shadow-soft transition duration-300 hover:-translate-y-1 hover:border-line-strong hover:shadow-lift"
-    >
-      {/* 主题样张：用主题自己的 tokens 画，不重复标题 */}
-      <div
-        aria-hidden
-        className="relative overflow-hidden p-5 transition duration-300 group-hover:saturate-[1.04]"
-        style={{ background: tokens.page.background, color: tokens.page.color }}
-      >
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background: `radial-gradient(120% 90% at 85% 0%, ${accent}14, transparent 60%)`,
-          }}
-        />
-
-        <div className="relative flex items-center justify-between">
-          <span
-            className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-medium tracking-[0.18em]"
-            style={{ background: `${accent}18`, color: accent }}
-          >
-            <span
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ background: accent }}
-            />
-            {theme.category
-              ? CATEGORY_LABELS[theme.category] ?? theme.category
-              : "主题"}
-          </span>
-          <span
-            className="font-mono text-[10px] opacity-45"
-            style={{ color: tokens.page.color }}
-          >
-            v{theme.version}
-          </span>
-        </div>
-
-        <div className="relative mt-4 space-y-1.5">
-          <div
-            className="h-2 w-4/5 rounded-full opacity-30"
-            style={{ background: tokens.page.color }}
-          />
-          <div
-            className="h-2 w-3/5 rounded-full opacity-[0.18]"
-            style={{ background: tokens.page.color }}
-          />
-        </div>
-
-        <div
-          className="relative mt-3.5 rounded-lg p-2.5"
-          style={{ background: tokens.codeBlock.background }}
-        >
-          <div
-            className="h-1.5 w-2/3 rounded-full opacity-40"
-            style={{ background: tokens.codeBlock.color }}
-          />
-          <div
-            className="mt-1.5 h-1.5 w-1/2 rounded-full opacity-25"
-            style={{ background: tokens.codeBlock.color }}
-          />
-          <div
-            className="mt-1.5 h-1.5 w-[38%] rounded-full opacity-[0.15]"
-            style={{ background: tokens.codeBlock.color }}
-          />
-        </div>
-
-        <div
-          className="relative mt-3.5 border-l-2 pl-2.5 text-[11px] leading-5"
-          style={{
-            borderColor: quoteBorder,
-            color: tokens.blockquote.color,
-            background: tokens.blockquote.background,
-          }}
-        >
-          引用样式预览
-        </div>
-
-        <div className="relative mt-3.5 flex items-center gap-1.5">
-          {[
-            tokens.page.background,
-            tokens.page.color,
-            accent,
-            tokens.inlineCode.color,
-            tokens.blockquote.background,
-          ].map((color, index) => (
-            <span
-              key={`${color}-${index}`}
-              className="h-2.5 w-2.5 rounded-full ring-1 ring-black/10"
-              style={{ background: color }}
-            />
-          ))}
-        </div>
+    <article className="group flex flex-col">
+      <div className="flex items-baseline justify-between border-b border-rule pb-2">
+        <span className="font-mono text-[11px] font-semibold tracking-[0.14em] text-foreground">
+          {catalog}
+        </span>
+        <span className="eyebrow !text-[9px]">
+          {theme.ownerType === "community" ? "社区" : "官方"} · v{theme.version}
+        </span>
       </div>
 
-      <div className="flex flex-1 flex-col gap-2.5 p-5">
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="text-base font-semibold leading-snug transition group-hover:text-accent-strong">
-            {theme.name}
-          </h2>
-          <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-[10px] text-muted">
-            {theme.ownerType === "community" ? "社区" : "官方"}
-          </span>
+      {/* 样张：用主题自身 tokens 渲染 */}
+      <Link
+        href={`/themes/${theme.slug}`}
+        className="relative mt-3 block overflow-hidden border border-line/70 transition duration-300 group-hover:border-line-strong"
+        aria-label={`预览 ${theme.name}`}
+      >
+        <div
+          aria-hidden
+          className="relative p-5 transition duration-300 group-hover:saturate-[1.03]"
+          style={{ background: tokens.page.background, color: tokens.page.color }}
+        >
+          <div className="flex items-center justify-between">
+            <span
+              className="text-[10px] font-medium tracking-[0.2em] uppercase"
+              style={{ color: accent }}
+            >
+              {theme.category ? CATEGORY_LABELS[theme.category] ?? theme.category : "主题"}
+            </span>
+            <span
+              className="font-mono text-[10px]"
+              style={{ opacity: 0.4, color: tokens.page.color }}
+            >
+              {theme.slug}
+            </span>
+          </div>
+
+          <div className="mt-4 space-y-1.5">
+            <div
+              className="h-2 w-4/5 rounded-sm"
+              style={{ background: tokens.page.color, opacity: 0.28 }}
+            />
+            <div
+              className="h-2 w-3/5 rounded-sm"
+              style={{ background: tokens.page.color, opacity: 0.14 }}
+            />
+          </div>
+
+          <div
+            className="mt-3.5 p-2.5"
+            style={{ background: tokens.codeBlock.background }}
+          >
+            <div
+              className="h-1.5 w-2/3"
+              style={{ background: tokens.codeBlock.color, opacity: 0.4 }}
+            />
+            <div
+              className="mt-1.5 h-1.5 w-1/2"
+              style={{ background: tokens.codeBlock.color, opacity: 0.22 }}
+            />
+            <div
+              className="mt-1.5 h-1.5 w-[38%]"
+              style={{ background: tokens.codeBlock.color, opacity: 0.14 }}
+            />
+          </div>
+
+          <div
+            className="mt-3.5 border-l-2 pl-2.5 text-[11px] leading-5"
+            style={{
+              borderColor: quoteBorder,
+              color: tokens.blockquote.color,
+            }}
+          >
+            好的排版，让读者忘记排版本身。
+          </div>
+
+          <div className="mt-3.5 flex items-center gap-1.5">
+            {[
+              tokens.page.background,
+              tokens.page.color,
+              accent,
+              tokens.inlineCode.color,
+              tokens.codeBlock.background,
+            ].map((color, index) => (
+              <span
+                key={`${color}-${index}`}
+                className="h-2.5 w-2.5 border border-black/10"
+                style={{ background: color }}
+              />
+            ))}
+          </div>
         </div>
-        <p className="line-clamp-2 text-sm leading-6 text-muted">
+      </Link>
+
+      <div className="mt-4 flex flex-1 flex-col">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="display text-xl font-bold leading-snug">
+            <Link
+              href={`/themes/${theme.slug}`}
+              className="transition hover:text-accent"
+            >
+              {theme.name}
+            </Link>
+          </h2>
+        </div>
+        <p className="mt-2 line-clamp-2 text-sm leading-6 text-ink-soft">
           {theme.description}
         </p>
-        <div className="mt-auto flex items-center justify-between gap-2 border-t border-line/70 pt-3 text-xs text-muted">
-          <div className="flex flex-wrap gap-1.5">
+
+        <div className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3 text-xs text-muted">
+          <div className="flex flex-wrap gap-x-3 gap-y-1">
             {theme.tags.slice(0, 3).map((tag) => (
-              <span
-                key={tag}
-                className="rounded-full bg-[#f3efe6] px-2 py-0.5 text-[11px] text-ink-soft"
-              >
+              <span key={tag} className="text-[11px]">
                 {tag}
               </span>
             ))}
           </div>
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-3 font-mono text-[11px]">
             <span className="inline-flex items-center gap-1">
-              <DownloadIcon className="h-3.5 w-3.5" />
+              <DownloadIcon className="h-3 w-3" />
               {theme.downloads}
             </span>
             <span className="inline-flex items-center gap-1">
-              <HeartIcon className="h-3.5 w-3.5" />
+              <HeartIcon className="h-3 w-3" />
               {theme.favorites}
             </span>
           </div>
         </div>
       </div>
-    </Link>
+    </article>
   );
 }

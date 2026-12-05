@@ -5,467 +5,796 @@ export const seedThemes: ThemeInput[] = [
     schemaVersion: 1,
     slug: "paper-minimal",
     name: "纸感极简",
-    description: "米白背景、深灰正文，适合长文阅读。",
+    description: "象牙纸底配赭石与衬线排版，书卷气十足，适合长文与随笔。",
     platform: "wechat",
     category: "minimal",
-    tags: ["极简","长文","浅色"],
+    tags: ["极简", "长文", "书卷"],
     license: "MIT",
-    version: "1.0.0",
+    version: "1.1.0",
     price: 0,
     currency: "CNY",
     tokens: {
-      "page": {
-        "background": "#faf9f7",
-        "color": "#333333",
-        "fontFamily": "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
-        "fontSize": "16px",
-        "lineHeight": "1.9",
-        "padding": "28px 20px"
+      page: {
+        background: "#faf6ee",
+        color: "#2e2b26",
+        fontFamily: "Georgia, 'Times New Roman', serif",
+        fontSize: "16px",
+        lineHeight: "2",
+        padding: "34px 22px",
       },
-      "headings": {
-        "h1": {
-          "fontSize": "26px",
-          "fontWeight": "700",
-          "color": "#1f1f1f",
-          "lineHeight": "1.45",
-          "margin": "0 0 24px",
-          "letterSpacing": "0.5px"
+      headings: {
+        h1: {
+          fontSize: "30px",
+          fontWeight: "700",
+          color: "#1f1c17",
+          lineHeight: "1.35",
+          margin: "0 0 26px",
+          letterSpacing: "1px",
+          paddingBottom: "14px",
+          borderBottom: "1px solid #d9d2c3",
         },
-        "h2": {
-          "fontSize": "22px",
-          "fontWeight": "700",
-          "color": "#1f1f1f",
-          "lineHeight": "1.5",
-          "margin": "36px 0 16px",
-          "paddingLeft": "12px",
-          "borderLeft": "3px solid #2f6f68"
+        h2: {
+          fontSize: "22px",
+          fontWeight: "700",
+          color: "#1f1c17",
+          lineHeight: "1.5",
+          margin: "40px 0 16px",
+          paddingLeft: "14px",
+          borderLeft: "3px solid #a8492e",
         },
-        "h3": {
-          "fontSize": "18px",
-          "fontWeight": "700",
-          "color": "#1f1f1f",
-          "lineHeight": "1.6",
-          "margin": "28px 0 12px"
+        h3: {
+          fontSize: "18px",
+          fontWeight: "700",
+          color: "#1f1c17",
+          lineHeight: "1.6",
+          margin: "30px 0 12px",
+          letterSpacing: "0.3px",
         },
-        "h4": {
-          "fontSize": "16px",
-          "fontWeight": "700",
-          "color": "#1f1f1f",
-          "lineHeight": "1.6",
-          "margin": "24px 0 10px"
+        h4: {
+          fontSize: "16px",
+          fontWeight: "700",
+          color: "#3a362e",
+          lineHeight: "1.6",
+          margin: "24px 0 10px",
         },
-        "h5": {
-          "fontSize": "15px",
-          "fontWeight": "700",
-          "color": "#1f1f1f",
-          "lineHeight": "1.6",
-          "margin": "20px 0 8px"
+        h5: {
+          fontSize: "15px",
+          fontWeight: "700",
+          color: "#3a362e",
+          lineHeight: "1.6",
+          margin: "20px 0 8px",
         },
-        "h6": {
-          "fontSize": "14px",
-          "fontWeight": "700",
-          "color": "#666666",
-          "lineHeight": "1.6",
-          "margin": "18px 0 8px"
-        }
+        h6: {
+          fontSize: "14px",
+          fontWeight: "700",
+          color: "#8a8378",
+          lineHeight: "1.6",
+          margin: "18px 0 8px",
+          letterSpacing: "1px",
+        },
       },
-      "paragraph": {
-        "margin": "0 0 18px",
-        "fontSize": "16px",
-        "lineHeight": "1.9",
-        "color": "#333333"
+      paragraph: {
+        margin: "0 0 20px",
+        fontSize: "16px",
+        lineHeight: "2",
+        color: "#2e2b26",
       },
-      "link": {
-        "color": "#2f6f68",
-        "textDecoration": "none",
-        "borderBottom": "1px dashed #9fc4bf"
+      link: {
+        color: "#a8492e",
+        textDecoration: "none",
+        borderBottom: "1px solid #d4a795",
       },
-      "linkUrl": {
-        "fontSize": "12px",
-        "color": "#999999",
-        "wordBreak": "break-all"
+      linkUrl: {
+        fontSize: "12px",
+        color: "#a39a8c",
+        wordBreak: "break-all",
       },
-      "strong": {
-        "fontWeight": "700",
-        "color": "#1f1f1f"
+      strong: {
+        fontWeight: "700",
+        color: "#1f1c17",
       },
-      "em": {
-        "fontStyle": "italic"
+      em: {
+        fontStyle: "italic",
       },
-      "del": {
-        "color": "#999999"
+      del: {
+        color: "#a39a8c",
       },
-      "inlineCode": {
-        "background": "#f2f0ec",
-        "color": "#b4552d",
-        "fontSize": "14px",
-        "padding": "2px 6px",
-        "borderRadius": "3px",
-        "fontFamily": "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace"
+      inlineCode: {
+        background: "#f1eadd",
+        color: "#a8492e",
+        fontSize: "14px",
+        padding: "2px 6px",
+        borderRadius: "3px",
+        fontFamily: "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace",
       },
-      "codeBlock": {
-        "background": "#f2f0ec",
-        "color": "#333333",
-        "fontSize": "13px",
-        "lineHeight": "1.7",
-        "padding": "14px 16px",
-        "borderRadius": "6px",
-        "fontFamily": "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace"
+      codeBlock: {
+        background: "#f3ede2",
+        color: "#3a362e",
+        fontSize: "13px",
+        lineHeight: "1.75",
+        padding: "16px 18px",
+        borderRadius: "8px",
+        fontFamily: "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace",
       },
-      "codeLang": {
-        "fontSize": "11px",
-        "color": "#8a8378",
-        "marginBottom": "6px",
-        "letterSpacing": "0.5px"
+      codeLang: {
+        fontSize: "11px",
+        color: "#a39a8c",
+        marginBottom: "8px",
+        letterSpacing: "1px",
       },
-      "blockquote": {
-        "background": "#f5f2ed",
-        "color": "#6b645c",
-        "borderLeft": "3px solid #d8d2c8",
-        "padding": "12px 16px",
-        "margin": "20px 0",
-        "borderRadius": "0 4px 4px 0"
+      blockquote: {
+        background: "#f5f0e6",
+        color: "#5f594e",
+        borderLeft: "3px solid #c9c0ae",
+        padding: "14px 18px",
+        margin: "24px 0",
+        borderRadius: "0 6px 6px 0",
       },
-      "list": {
-        "paddingLeft": "24px",
-        "margin": "0 0 18px"
+      list: {
+        paddingLeft: "26px",
+        margin: "0 0 20px",
       },
-      "listItem": {
-        "margin": "8px 0",
-        "lineHeight": "1.8"
+      listItem: {
+        margin: "9px 0",
+        lineHeight: "1.95",
       },
-      "table": {
-        "borderColor": "#e5e0d8",
-        "headerBackground": "#f2f0ec",
-        "cellPadding": "8px 10px",
-        "fontSize": "14px",
-        "color": "#333333"
+      table: {
+        borderColor: "#e2dacb",
+        headerBackground: "#f3ede2",
+        cellPadding: "9px 12px",
+        fontSize: "14px",
+        color: "#2e2b26",
       },
-      "hr": {
-        "borderTop": "1px solid #e5e0d8",
-        "margin": "28px 0"
+      hr: {
+        borderTop: "1px solid #d9d2c3",
+        margin: "32px 0",
       },
-      "image": {
-        "maxWidth": "100%",
-        "borderRadius": "4px",
-        "display": "block",
-        "margin": "16px auto"
+      image: {
+        maxWidth: "100%",
+        borderRadius: "6px",
+        display: "block",
+        margin: "18px auto",
       },
-      "checkbox": {
-        "color": "#2f6f68",
-        "fontWeight": "700"
-      }
+      checkbox: {
+        color: "#a8492e",
+        fontWeight: "700",
+      },
     },
   },
   {
     schemaVersion: 1,
     slug: "tech-blue",
     name: "技术蓝",
-    description: "纯白背景、蓝色强调，适合技术文档。",
+    description: "纯白底、深色代码块与克制的蓝色强调，为技术文档和教程而生。",
     platform: "wechat",
     category: "tech",
-    tags: ["技术","蓝色","文档"],
+    tags: ["技术", "文档", "代码"],
     license: "MIT",
-    version: "1.0.0",
+    version: "1.1.0",
     price: 0,
     currency: "CNY",
     tokens: {
-      "page": {
-        "background": "#ffffff",
-        "color": "#24292f",
-        "fontFamily": "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
-        "fontSize": "16px",
-        "lineHeight": "1.85",
-        "padding": "28px 20px"
+      page: {
+        background: "#ffffff",
+        color: "#1f2328",
+        fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
+        fontSize: "16px",
+        lineHeight: "1.9",
+        padding: "30px 22px",
       },
-      "headings": {
-        "h1": {
-          "fontSize": "27px",
-          "fontWeight": "700",
-          "color": "#0f172a",
-          "lineHeight": "1.4",
-          "margin": "0 0 24px"
+      headings: {
+        h1: {
+          fontSize: "28px",
+          fontWeight: "700",
+          color: "#0b1220",
+          lineHeight: "1.35",
+          margin: "0 0 24px",
+          letterSpacing: "0.5px",
         },
-        "h2": {
-          "fontSize": "22px",
-          "fontWeight": "700",
-          "color": "#0f172a",
-          "lineHeight": "1.5",
-          "margin": "36px 0 16px",
-          "paddingBottom": "8px",
-          "borderBottom": "1px solid #d0d7de"
+        h2: {
+          fontSize: "21px",
+          fontWeight: "700",
+          color: "#0b1220",
+          lineHeight: "1.5",
+          margin: "40px 0 16px",
+          paddingBottom: "10px",
+          borderBottom: "1px solid #d8dee4",
+          letterSpacing: "0.5px",
         },
-        "h3": {
-          "fontSize": "18px",
-          "fontWeight": "700",
-          "color": "#0f172a",
-          "lineHeight": "1.6",
-          "margin": "28px 0 12px"
+        h3: {
+          fontSize: "17px",
+          fontWeight: "700",
+          color: "#0b1220",
+          lineHeight: "1.6",
+          margin: "28px 0 12px",
         },
-        "h4": {
-          "fontSize": "16px",
-          "fontWeight": "700",
-          "color": "#0f172a",
-          "lineHeight": "1.6",
-          "margin": "24px 0 10px"
+        h4: {
+          fontSize: "16px",
+          fontWeight: "700",
+          color: "#0b1220",
+          lineHeight: "1.6",
+          margin: "24px 0 10px",
         },
-        "h5": {
-          "fontSize": "15px",
-          "fontWeight": "700",
-          "color": "#0f172a",
-          "lineHeight": "1.6",
-          "margin": "20px 0 8px"
+        h5: {
+          fontSize: "15px",
+          fontWeight: "700",
+          color: "#0b1220",
+          lineHeight: "1.6",
+          margin: "20px 0 8px",
         },
-        "h6": {
-          "fontSize": "14px",
-          "fontWeight": "700",
-          "color": "#57606a",
-          "lineHeight": "1.6",
-          "margin": "18px 0 8px"
-        }
+        h6: {
+          fontSize: "13px",
+          fontWeight: "700",
+          color: "#6e7781",
+          lineHeight: "1.6",
+          margin: "18px 0 8px",
+          letterSpacing: "1px",
+        },
       },
-      "paragraph": {
-        "margin": "0 0 18px",
-        "fontSize": "16px",
-        "lineHeight": "1.85",
-        "color": "#24292f"
+      paragraph: {
+        margin: "0 0 18px",
+        fontSize: "16px",
+        lineHeight: "1.9",
+        color: "#1f2328",
       },
-      "link": {
-        "color": "#0969da",
-        "textDecoration": "none",
-        "borderBottom": "1px solid #a8c7fa"
+      link: {
+        color: "#0550ae",
+        textDecoration: "none",
+        borderBottom: "1px dashed #8cb6ee",
       },
-      "linkUrl": {
-        "fontSize": "12px",
-        "color": "#8c959f",
-        "wordBreak": "break-all"
+      linkUrl: {
+        fontSize: "12px",
+        color: "#8c959f",
+        wordBreak: "break-all",
       },
-      "strong": {
-        "fontWeight": "700",
-        "color": "#0f172a"
+      strong: {
+        fontWeight: "700",
+        color: "#0b1220",
       },
-      "em": {
-        "fontStyle": "italic"
+      em: {
+        fontStyle: "italic",
       },
-      "del": {
-        "color": "#8c959f"
+      del: {
+        color: "#8c959f",
       },
-      "inlineCode": {
-        "background": "#eff1f3",
-        "color": "#cf222e",
-        "fontSize": "14px",
-        "padding": "2px 6px",
-        "borderRadius": "3px",
-        "fontFamily": "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace"
+      inlineCode: {
+        background: "#eef1f4",
+        color: "#b31d28",
+        fontSize: "14px",
+        padding: "2px 6px",
+        borderRadius: "4px",
+        fontFamily: "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace",
       },
-      "codeBlock": {
-        "background": "#0d1117",
-        "color": "#e6edf3",
-        "fontSize": "13px",
-        "lineHeight": "1.7",
-        "padding": "16px 18px",
-        "borderRadius": "8px",
-        "fontFamily": "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace"
+      codeBlock: {
+        background: "#0b1220",
+        color: "#e6edf3",
+        fontSize: "13px",
+        lineHeight: "1.75",
+        padding: "16px 18px",
+        borderRadius: "10px",
+        fontFamily: "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace",
       },
-      "codeLang": {
-        "fontSize": "11px",
-        "color": "#8b949e",
-        "marginBottom": "8px",
-        "letterSpacing": "0.5px"
+      codeLang: {
+        fontSize: "11px",
+        color: "#7d8590",
+        marginBottom: "8px",
+        letterSpacing: "0.8px",
       },
-      "blockquote": {
-        "background": "#f6f8fa",
-        "color": "#57606a",
-        "borderLeft": "3px solid #d0d7de",
-        "padding": "12px 16px",
-        "margin": "20px 0",
-        "borderRadius": "0 6px 6px 0"
+      blockquote: {
+        background: "#f2f7fd",
+        color: "#3d4a5c",
+        borderLeft: "4px solid #0550ae",
+        padding: "14px 18px",
+        margin: "22px 0",
+        borderRadius: "0 8px 8px 0",
       },
-      "list": {
-        "paddingLeft": "24px",
-        "margin": "0 0 18px"
+      list: {
+        paddingLeft: "24px",
+        margin: "0 0 18px",
       },
-      "listItem": {
-        "margin": "8px 0",
-        "lineHeight": "1.8"
+      listItem: {
+        margin: "8px 0",
+        lineHeight: "1.85",
       },
-      "table": {
-        "borderColor": "#d0d7de",
-        "headerBackground": "#f6f8fa",
-        "cellPadding": "8px 10px",
-        "fontSize": "14px",
-        "color": "#24292f"
+      table: {
+        borderColor: "#d8dee4",
+        headerBackground: "#f2f5f8",
+        cellPadding: "9px 12px",
+        fontSize: "14px",
+        color: "#1f2328",
       },
-      "hr": {
-        "borderTop": "1px solid #d0d7de",
-        "margin": "28px 0"
+      hr: {
+        borderTop: "1px solid #d8dee4",
+        margin: "32px 0",
       },
-      "image": {
-        "maxWidth": "100%",
-        "borderRadius": "6px",
-        "display": "block",
-        "margin": "16px auto"
+      image: {
+        maxWidth: "100%",
+        borderRadius: "8px",
+        display: "block",
+        margin: "18px auto",
       },
-      "checkbox": {
-        "color": "#0969da",
-        "fontWeight": "700"
-      }
+      checkbox: {
+        color: "#0550ae",
+        fontWeight: "700",
+      },
     },
   },
   {
     schemaVersion: 1,
     slug: "magazine-warm",
     name: "杂志暖橙",
-    description: "暖白背景、橙色强调，适合品牌与生活方式内容。",
+    description: "奶油底、大字距衬线标题与橙色章节线，做品牌故事和生活方式内容。",
     platform: "wechat",
     category: "magazine",
-    tags: ["杂志","暖色","品牌"],
+    tags: ["杂志", "暖色", "品牌"],
+    license: "MIT",
+    version: "1.1.0",
+    price: 0,
+    currency: "CNY",
+    tokens: {
+      page: {
+        background: "#fff9f2",
+        color: "#38322b",
+        fontFamily: "Georgia, 'Times New Roman', serif",
+        fontSize: "16px",
+        lineHeight: "2.05",
+        padding: "36px 24px",
+      },
+      headings: {
+        h1: {
+          fontSize: "32px",
+          fontWeight: "700",
+          color: "#241d15",
+          lineHeight: "1.3",
+          margin: "0 0 30px",
+          letterSpacing: "2px",
+          paddingBottom: "16px",
+          borderBottom: "2px solid #e8b98c",
+        },
+        h2: {
+          fontSize: "23px",
+          fontWeight: "700",
+          color: "#241d15",
+          lineHeight: "1.45",
+          margin: "44px 0 18px",
+          letterSpacing: "1px",
+          paddingLeft: "12px",
+          borderLeft: "4px solid #d96c2f",
+        },
+        h3: {
+          fontSize: "19px",
+          fontWeight: "700",
+          color: "#241d15",
+          lineHeight: "1.6",
+          margin: "32px 0 14px",
+          letterSpacing: "0.5px",
+        },
+        h4: {
+          fontSize: "17px",
+          fontWeight: "700",
+          color: "#241d15",
+          lineHeight: "1.6",
+          margin: "26px 0 10px",
+        },
+        h5: {
+          fontSize: "16px",
+          fontWeight: "700",
+          color: "#241d15",
+          lineHeight: "1.6",
+          margin: "22px 0 8px",
+        },
+        h6: {
+          fontSize: "14px",
+          fontWeight: "700",
+          color: "#97836e",
+          lineHeight: "1.6",
+          margin: "20px 0 8px",
+          letterSpacing: "1.5px",
+        },
+      },
+      paragraph: {
+        margin: "0 0 22px",
+        fontSize: "16px",
+        lineHeight: "2.05",
+        color: "#38322b",
+      },
+      link: {
+        color: "#c95a20",
+        textDecoration: "none",
+        borderBottom: "1px solid #eab68c",
+      },
+      linkUrl: {
+        fontSize: "12px",
+        color: "#b3a08a",
+        wordBreak: "break-all",
+      },
+      strong: {
+        fontWeight: "700",
+        color: "#241d15",
+      },
+      em: {
+        fontStyle: "italic",
+      },
+      del: {
+        color: "#b3a08a",
+      },
+      inlineCode: {
+        background: "#fbe9d8",
+        color: "#b94a12",
+        fontSize: "14px",
+        padding: "2px 7px",
+        borderRadius: "4px",
+        fontFamily: "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace",
+      },
+      codeBlock: {
+        background: "#fbe9d8",
+        color: "#4a3524",
+        fontSize: "13px",
+        lineHeight: "1.75",
+        padding: "16px 18px",
+        borderRadius: "10px",
+        fontFamily: "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace",
+      },
+      codeLang: {
+        fontSize: "11px",
+        color: "#b08f75",
+        marginBottom: "8px",
+        letterSpacing: "1px",
+      },
+      blockquote: {
+        background: "#fdf0e3",
+        color: "#6f5a45",
+        borderLeft: "4px solid #d96c2f",
+        padding: "16px 20px",
+        margin: "26px 0",
+        borderRadius: "0 10px 10px 0",
+      },
+      list: {
+        paddingLeft: "26px",
+        margin: "0 0 22px",
+      },
+      listItem: {
+        margin: "10px 0",
+        lineHeight: "1.95",
+      },
+      table: {
+        borderColor: "#f0dcc6",
+        headerBackground: "#fbe9d8",
+        cellPadding: "10px 12px",
+        fontSize: "14px",
+        color: "#38322b",
+      },
+      hr: {
+        borderTop: "1px solid #ecd6bd",
+        margin: "34px 0",
+      },
+      image: {
+        maxWidth: "100%",
+        borderRadius: "8px",
+        display: "block",
+        margin: "20px auto",
+      },
+      checkbox: {
+        color: "#d96c2f",
+        fontWeight: "700",
+      },
+    },
+  },
+  {
+    schemaVersion: 1,
+    slug: "midnight-amber",
+    name: "夜幕琥珀",
+    description: "深墨底配琥珀光，夜间阅读不刺眼，暗色科技与读书笔记的好搭档。",
+    platform: "wechat",
+    category: "dark",
+    tags: ["暗色", "夜间", "科技"],
     license: "MIT",
     version: "1.0.0",
     price: 0,
     currency: "CNY",
     tokens: {
-      "page": {
-        "background": "#fffaf5",
-        "color": "#3d3a36",
-        "fontFamily": "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
-        "fontSize": "16px",
-        "lineHeight": "2",
-        "padding": "32px 22px"
+      page: {
+        background: "#16181d",
+        color: "#c8c4ba",
+        fontFamily: "Georgia, 'Times New Roman', serif",
+        fontSize: "16px",
+        lineHeight: "1.95",
+        padding: "32px 22px",
       },
-      "headings": {
-        "h1": {
-          "fontSize": "30px",
-          "fontWeight": "700",
-          "color": "#2b2620",
-          "lineHeight": "1.35",
-          "margin": "0 0 28px",
-          "letterSpacing": "1px"
+      headings: {
+        h1: {
+          fontSize: "30px",
+          fontWeight: "700",
+          color: "#f2ead9",
+          lineHeight: "1.35",
+          margin: "0 0 26px",
+          letterSpacing: "1px",
         },
-        "h2": {
-          "fontSize": "24px",
-          "fontWeight": "700",
-          "color": "#2b2620",
-          "lineHeight": "1.45",
-          "margin": "40px 0 18px",
-          "paddingBottom": "10px",
-          "borderBottom": "2px solid #f3d9c6"
+        h2: {
+          fontSize: "22px",
+          fontWeight: "700",
+          color: "#f2ead9",
+          lineHeight: "1.5",
+          margin: "40px 0 16px",
+          paddingLeft: "14px",
+          borderLeft: "3px solid #e0a84e",
         },
-        "h3": {
-          "fontSize": "19px",
-          "fontWeight": "700",
-          "color": "#2b2620",
-          "lineHeight": "1.6",
-          "margin": "30px 0 12px"
+        h3: {
+          fontSize: "18px",
+          fontWeight: "700",
+          color: "#f2ead9",
+          lineHeight: "1.6",
+          margin: "30px 0 12px",
         },
-        "h4": {
-          "fontSize": "17px",
-          "fontWeight": "700",
-          "color": "#2b2620",
-          "lineHeight": "1.6",
-          "margin": "26px 0 10px"
+        h4: {
+          fontSize: "16px",
+          fontWeight: "700",
+          color: "#e8e2d4",
+          lineHeight: "1.6",
+          margin: "24px 0 10px",
         },
-        "h5": {
-          "fontSize": "16px",
-          "fontWeight": "700",
-          "color": "#2b2620",
-          "lineHeight": "1.6",
-          "margin": "22px 0 8px"
+        h5: {
+          fontSize: "15px",
+          fontWeight: "700",
+          color: "#d8d2c4",
+          lineHeight: "1.6",
+          margin: "20px 0 8px",
         },
-        "h6": {
-          "fontSize": "14px",
-          "fontWeight": "700",
-          "color": "#8a7a6a",
-          "lineHeight": "1.6",
-          "margin": "20px 0 8px"
-        }
+        h6: {
+          fontSize: "13px",
+          fontWeight: "700",
+          color: "#8f897c",
+          lineHeight: "1.6",
+          margin: "18px 0 8px",
+          letterSpacing: "1.5px",
+        },
       },
-      "paragraph": {
-        "margin": "0 0 20px",
-        "fontSize": "16px",
-        "lineHeight": "2",
-        "color": "#3d3a36"
+      paragraph: {
+        margin: "0 0 20px",
+        fontSize: "16px",
+        lineHeight: "1.95",
+        color: "#c8c4ba",
       },
-      "link": {
-        "color": "#d96c2f",
-        "textDecoration": "none",
-        "borderBottom": "1px dashed #f0b98f"
+      link: {
+        color: "#e8b45a",
+        textDecoration: "none",
+        borderBottom: "1px dashed #7a6032",
       },
-      "linkUrl": {
-        "fontSize": "12px",
-        "color": "#a08f7d",
-        "wordBreak": "break-all"
+      linkUrl: {
+        fontSize: "12px",
+        color: "#7d776b",
+        wordBreak: "break-all",
       },
-      "strong": {
-        "fontWeight": "700",
-        "color": "#2b2620"
+      strong: {
+        fontWeight: "700",
+        color: "#f5eedd",
       },
-      "em": {
-        "fontStyle": "italic"
+      em: {
+        fontStyle: "italic",
       },
-      "del": {
-        "color": "#a08f7d"
+      del: {
+        color: "#7d776b",
       },
-      "inlineCode": {
-        "background": "#fdf1e7",
-        "color": "#c25a1f",
-        "fontSize": "14px",
-        "padding": "2px 6px",
-        "borderRadius": "4px",
-        "fontFamily": "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace"
+      inlineCode: {
+        background: "#262931",
+        color: "#e8b45a",
+        fontSize: "14px",
+        padding: "2px 6px",
+        borderRadius: "4px",
+        fontFamily: "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace",
       },
-      "codeBlock": {
-        "background": "#fdf1e7",
-        "color": "#4a3a2c",
-        "fontSize": "13px",
-        "lineHeight": "1.75",
-        "padding": "16px 18px",
-        "borderRadius": "8px",
-        "fontFamily": "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace"
+      codeBlock: {
+        background: "#0e1014",
+        color: "#d6d2c8",
+        fontSize: "13px",
+        lineHeight: "1.75",
+        padding: "16px 18px",
+        borderRadius: "10px",
+        fontFamily: "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace",
       },
-      "codeLang": {
-        "fontSize": "11px",
-        "color": "#a08f7d",
-        "marginBottom": "8px",
-        "letterSpacing": "1px"
+      codeLang: {
+        fontSize: "11px",
+        color: "#6f6a5f",
+        marginBottom: "8px",
+        letterSpacing: "1px",
       },
-      "blockquote": {
-        "background": "#fdf1e7",
-        "color": "#7a6553",
-        "borderLeft": "3px solid #e07a3f",
-        "padding": "14px 18px",
-        "margin": "22px 0",
-        "borderRadius": "0 6px 6px 0"
+      blockquote: {
+        background: "#1d2026",
+        color: "#b3ad9f",
+        borderLeft: "3px solid #e0a84e",
+        padding: "14px 18px",
+        margin: "24px 0",
+        borderRadius: "0 8px 8px 0",
       },
-      "list": {
-        "paddingLeft": "24px",
-        "margin": "0 0 20px"
+      list: {
+        paddingLeft: "26px",
+        margin: "0 0 20px",
       },
-      "listItem": {
-        "margin": "9px 0",
-        "lineHeight": "1.9"
+      listItem: {
+        margin: "9px 0",
+        lineHeight: "1.9",
       },
-      "table": {
-        "borderColor": "#f0dccb",
-        "headerBackground": "#fdf1e7",
-        "cellPadding": "9px 11px",
-        "fontSize": "14px",
-        "color": "#3d3a36"
+      table: {
+        borderColor: "#2c2f37",
+        headerBackground: "#1f2229",
+        cellPadding: "9px 12px",
+        fontSize: "14px",
+        color: "#c8c4ba",
       },
-      "hr": {
-        "borderTop": "1px solid #f0dccb",
-        "margin": "30px 0"
+      hr: {
+        borderTop: "1px solid #2c2f37",
+        margin: "32px 0",
       },
-      "image": {
-        "maxWidth": "100%",
-        "borderRadius": "6px",
-        "display": "block",
-        "margin": "18px auto"
+      image: {
+        maxWidth: "100%",
+        borderRadius: "8px",
+        display: "block",
+        margin: "18px auto",
       },
-      "checkbox": {
-        "color": "#d96c2f",
-        "fontWeight": "700"
-      }
+      checkbox: {
+        color: "#e0a84e",
+        fontWeight: "700",
+      },
+    },
+  },
+  {
+    schemaVersion: 1,
+    slug: "vermilion-seal",
+    name: "朱砂印记",
+    description: "近白纸面、朱砂红线与衬线正文，克制而醒目，适合文化评论与深度长文。",
+    platform: "wechat",
+    category: "magazine",
+    tags: ["中国风", "文化", "深度"],
+    license: "MIT",
+    version: "1.0.0",
+    price: 0,
+    currency: "CNY",
+    tokens: {
+      page: {
+        background: "#fffefb",
+        color: "#23201a",
+        fontFamily: "Georgia, 'Times New Roman', serif",
+        fontSize: "16px",
+        lineHeight: "1.95",
+        padding: "32px 22px",
+      },
+      headings: {
+        h1: {
+          fontSize: "29px",
+          fontWeight: "700",
+          color: "#1a1712",
+          lineHeight: "1.35",
+          margin: "0 0 26px",
+          letterSpacing: "1px",
+          paddingBottom: "12px",
+          borderBottom: "2px solid #bf3b2b",
+        },
+        h2: {
+          fontSize: "21px",
+          fontWeight: "700",
+          color: "#1a1712",
+          lineHeight: "1.5",
+          margin: "40px 0 16px",
+          letterSpacing: "1px",
+          paddingLeft: "12px",
+          borderLeft: "4px solid #bf3b2b",
+        },
+        h3: {
+          fontSize: "18px",
+          fontWeight: "700",
+          color: "#1a1712",
+          lineHeight: "1.6",
+          margin: "30px 0 12px",
+        },
+        h4: {
+          fontSize: "16px",
+          fontWeight: "700",
+          color: "#2b2620",
+          lineHeight: "1.6",
+          margin: "24px 0 10px",
+        },
+        h5: {
+          fontSize: "15px",
+          fontWeight: "700",
+          color: "#2b2620",
+          lineHeight: "1.6",
+          margin: "20px 0 8px",
+        },
+        h6: {
+          fontSize: "13px",
+          fontWeight: "700",
+          color: "#8c8578",
+          lineHeight: "1.6",
+          margin: "18px 0 8px",
+          letterSpacing: "1.5px",
+        },
+      },
+      paragraph: {
+        margin: "0 0 19px",
+        fontSize: "16px",
+        lineHeight: "1.95",
+        color: "#23201a",
+      },
+      link: {
+        color: "#b03325",
+        textDecoration: "none",
+        borderBottom: "1px solid #d9a79e",
+      },
+      linkUrl: {
+        fontSize: "12px",
+        color: "#9a8f7f",
+        wordBreak: "break-all",
+      },
+      strong: {
+        fontWeight: "700",
+        color: "#1a1712",
+      },
+      em: {
+        fontStyle: "italic",
+      },
+      del: {
+        color: "#9a8f7f",
+      },
+      inlineCode: {
+        background: "#fbefec",
+        color: "#a82a1c",
+        fontSize: "14px",
+        padding: "2px 6px",
+        borderRadius: "3px",
+        fontFamily: "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace",
+      },
+      codeBlock: {
+        background: "#f7f1ec",
+        color: "#3a332a",
+        fontSize: "13px",
+        lineHeight: "1.75",
+        padding: "16px 18px",
+        borderRadius: "6px",
+        fontFamily: "'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace",
+      },
+      codeLang: {
+        fontSize: "11px",
+        color: "#9a8f7f",
+        marginBottom: "8px",
+        letterSpacing: "1px",
+      },
+      blockquote: {
+        background: "#fbf3ef",
+        color: "#6b574c",
+        borderLeft: "4px solid #bf3b2b",
+        padding: "14px 18px",
+        margin: "24px 0",
+        borderRadius: "0 6px 6px 0",
+      },
+      list: {
+        paddingLeft: "26px",
+        margin: "0 0 20px",
+      },
+      listItem: {
+        margin: "9px 0",
+        lineHeight: "1.9",
+      },
+      table: {
+        borderColor: "#e8ddd0",
+        headerBackground: "#fbf3ef",
+        cellPadding: "9px 12px",
+        fontSize: "14px",
+        color: "#23201a",
+      },
+      hr: {
+        borderTop: "2px solid #1a1712",
+        margin: "34px 0",
+      },
+      image: {
+        maxWidth: "100%",
+        borderRadius: "4px",
+        display: "block",
+        margin: "18px auto",
+      },
+      checkbox: {
+        color: "#bf3b2b",
+        fontWeight: "700",
+      },
     },
   },
 ];

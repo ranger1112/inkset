@@ -1,16 +1,17 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f6f3ec;
-  --foreground: #221f1a;
-  --accent: #2f6f68;
-  --accent-strong: #245a54;
-  --accent-soft: #e4efec;
-  --line: #e6e0d4;
-  --line-strong: #d3cab9;
-  --muted: #8a8479;
-  --ink-soft: #6a6359;
-  --card: #fffdf9;
+  --background: #f4f1e9;
+  --foreground: #191713;
+  --accent: #1f4f49;
+  --accent-strong: #173d38;
+  --accent-soft: #e2ece9;
+  --line: #ddd6c7;
+  --line-strong: #c9bfab;
+  --muted: #8b8377;
+  --ink-soft: #5f584d;
+  --card: #fffdf8;
+  --rule: #191713;
 }
 
 @theme inline {
@@ -24,18 +25,18 @@
   --color-muted: var(--muted);
   --color-ink-soft: var(--ink-soft);
   --color-card: var(--card);
+  --color-rule: var(--rule);
 
   --font-sans: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-serif: Georgia, "Times New Roman", "Songti SC", "Noto Serif SC", serif;
   --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
 
-  --radius-card: 1.25rem;
-  --radius-frame: 1.75rem;
+  --radius-card: 0.5rem;
+  --radius-frame: 0.75rem;
 
-  --shadow-soft:
-    0 1px 2px rgba(34, 31, 26, 0.05), 0 10px 30px -18px rgba(34, 31, 26, 0.16);
-  --shadow-lift:
-    0 2px 6px rgba(34, 31, 26, 0.06), 0 22px 48px -20px rgba(34, 31, 26, 0.24);
-  --shadow-phone: 0 30px 70px -28px rgba(34, 31, 26, 0.32);
+  --shadow-soft: 0 1px 2px rgba(25, 23, 19, 0.04);
+  --shadow-lift: 0 1px 2px rgba(25, 23, 19, 0.05), 0 18px 40px -24px rgba(25, 23, 19, 0.2);
+  --shadow-phone: 0 24px 60px -26px rgba(25, 23, 19, 0.3);
 }
 
 @layer base {
@@ -54,27 +55,19 @@
 
   body {
     background-color: var(--background);
-    background-image:
-      radial-gradient(
-        1100px 520px at 50% -180px,
-        rgba(255, 253, 248, 0.85),
-        transparent 70%
-      ),
-      radial-gradient(rgba(34, 31, 26, 0.04) 1px, transparent 1.1px);
-    background-size: auto, 26px 26px;
     color: var(--foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    font-feature-settings: "kern" 1, "liga" 1;
   }
 
-  /* 放进 base 层，避免覆盖 Tailwind 的 text-* 工具类 */
   a {
     color: inherit;
     text-decoration: none;
   }
 
   ::selection {
-    background: #cfe6e2;
+    background: #d6e4df;
   }
 
   input,
@@ -90,11 +83,33 @@
   }
 }
 
+.display {
+  font-family: var(--font-serif);
+  letter-spacing: -0.015em;
+  font-feature-settings: "kern" 1, "liga" 1, "onum" 1;
+}
+
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.rule-thick {
+  border-top: 2px solid var(--rule);
+}
+
+.rule-thin {
+  border-top: 1px solid var(--line);
+}
+
 .skeleton {
   background: linear-gradient(
     90deg,
     var(--line) 25%,
-    #f1ece1 50%,
+    #efe9dc 50%,
     var(--line) 75%
   );
   background-size: 200% 100%;
