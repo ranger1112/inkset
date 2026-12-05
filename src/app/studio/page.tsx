@@ -32,7 +32,7 @@ export default async function StudioPage() {
       <div className="flex items-center justify-between border-b border-line pb-4">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 text-xs text-ink-soft transition hover:text-foreground"
+          className="inline-flex min-h-11 items-center gap-1.5 pr-2 text-xs text-ink-soft transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <ChevronLeftIcon className="h-3.5 w-3.5" />
           返回画廊
@@ -41,7 +41,7 @@ export default async function StudioPage() {
       </div>
 
       <header className="mt-8 border-b-2 border-rule pb-6">
-        <h1 className="display text-[2.4rem] font-bold leading-tight tracking-tight">
+        <h1 className="display text-[clamp(1.9rem,5.5vw,2.5rem)] font-bold leading-[1.15] tracking-tight">
           写，然后<span className="text-accent">带走</span>。
         </h1>
         <p className="mt-3 max-w-xl text-sm leading-7 text-ink-soft">

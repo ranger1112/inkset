@@ -103,7 +103,7 @@ export default function ImportArticlePage() {
       <div className="flex items-center justify-between border-b border-line pb-4">
         <Link
           href="/admin"
-          className="inline-flex items-center gap-1.5 text-xs text-ink-soft transition hover:text-foreground"
+          className="inline-flex min-h-11 items-center gap-1.5 pr-2 text-xs text-ink-soft transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <ChevronLeftIcon className="h-3.5 w-3.5" />
           返回管理
@@ -112,7 +112,7 @@ export default function ImportArticlePage() {
       </div>
 
       <header className="mt-8 border-b-2 border-rule pb-6">
-        <h1 className="display text-[2.2rem] font-bold leading-tight tracking-tight">
+        <h1 className="display text-[clamp(1.8rem,5vw,2.3rem)] font-bold leading-[1.15] tracking-tight">
           从文章里，把风格<span className="text-accent">捞出来</span>。
         </h1>
         <p className="mt-3 max-w-2xl text-sm leading-7 text-ink-soft">
@@ -123,7 +123,10 @@ export default function ImportArticlePage() {
       {!authed ? (
         <div className="mt-6 border border-[#dcc3a0] bg-[#faf1e3] p-5 text-sm">
           请先到{" "}
-          <Link href="/admin" className="text-accent underline underline-offset-4">
+          <Link
+            href="/admin"
+            className="inline-flex min-h-11 items-center text-accent underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
             管理后台
           </Link>{" "}
           输入管理员令牌。

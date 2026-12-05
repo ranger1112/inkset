@@ -104,7 +104,7 @@ export default async function Home({
               <span className="h-px flex-1 bg-line" />
               <span className="eyebrow">Issue 01</span>
             </div>
-            <h1 className="display mt-6 text-[2.6rem] font-bold leading-[1.06] tracking-tight sm:text-[4rem]">
+            <h1 className="display mt-6 text-[clamp(2rem,7vw,4rem)] font-bold leading-[1.1] tracking-tight">
               为公众号排版，
               <br />
               挑一个<span className="text-accent">顺眼</span>的主题。
@@ -178,47 +178,59 @@ npm run db:seed`}
 
       {/* 索引栏 */}
       <div className="mt-8 flex flex-col gap-5 border-b border-line pb-4 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-5">
-          <span className="eyebrow shrink-0">标签</span>
-          <Link
-            href={hrefWith(params, "tag", "")}
-            className={`text-xs transition ${
-              tag
-                ? "text-muted hover:text-foreground"
-                : "font-medium text-foreground underline decoration-accent decoration-2 underline-offset-4"
-            }`}
-          >
-            全部
-          </Link>
-          {tags.map((item) => (
+        <div className="min-w-0">
+          {/*
+           * 标签用换行 + 36px 高：44px 触控标准在这个标签数量下会让
+           * 手机横滚三屏，可用性反而更差。这是有意取舍，详见 README。
+           */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="eyebrow mr-1 shrink-0">标签</span>
             <Link
-              key={item}
-              href={hrefWith(params, "tag", tag === item ? "" : item)}
-              className={`text-xs transition ${
-                tag === item
-                  ? "font-medium text-foreground underline decoration-accent decoration-2 underline-offset-4"
-                  : "text-muted hover:text-foreground"
+              href={hrefWith(params, "tag", "")}
+              aria-pressed={!tag}
+              className={`inline-flex min-h-9 items-center whitespace-nowrap border px-3 text-xs transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                tag
+                  ? "border-transparent text-ink-soft hover:border-line hover:text-foreground"
+                  : "border-rule bg-foreground font-medium text-background"
               }`}
             >
-              {item}
+              全部
             </Link>
-          ))}
+            {tags.map((item) => (
+              <Link
+                key={item}
+                href={hrefWith(params, "tag", tag === item ? "" : item)}
+                aria-pressed={tag === item}
+                className={`inline-flex min-h-9 items-center whitespace-nowrap border px-3 text-xs transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  tag === item
+                    ? "border-rule bg-foreground font-medium text-background"
+                    : "border-transparent text-ink-soft hover:border-line hover:text-foreground"
+                }`}
+              >
+                {item}
+              </Link>
+            ))}
+          </div>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex shrink-0 items-center gap-3">
           <span className="eyebrow shrink-0">排序</span>
-          <div role="group" aria-label="排序方式" className="flex items-center">
+          <div
+            role="group"
+            aria-label="排序方式"
+            className="flex shrink-0 items-center border border-line"
+          >
             {SORTS.map((item, index) => (
               <Link
                 key={item.id}
                 href={hrefWith(params, "sort", item.id === "new" ? "" : item.id)}
                 aria-current={sort === item.id ? "true" : undefined}
-                className={`px-3 py-1 text-xs transition ${
+                className={`inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-3 text-xs transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                   index > 0 ? "border-l border-line" : ""
                 } ${
                   sort === item.id
-                    ? "font-medium text-foreground"
-                    : "text-muted hover:text-foreground"
+                    ? "bg-foreground font-medium text-background"
+                    : "text-ink-soft hover:text-foreground"
                 }`}
               >
                 {item.label}

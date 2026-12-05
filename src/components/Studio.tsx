@@ -194,14 +194,14 @@ export function Studio({ themes }: { themes: ThemeOption[] }) {
           <button
             type="button"
             onClick={() => setMarkdown(SAMPLE_MARKDOWN)}
-            className="border border-line px-3 py-2 text-xs text-ink-soft transition hover:border-rule hover:text-foreground"
+            className="inline-flex min-h-11 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             恢复示例
           </button>
           <button
             type="button"
             onClick={() => setMarkdown("")}
-            className="border border-line px-3 py-2 text-xs text-ink-soft transition hover:border-rule hover:text-foreground"
+            className="inline-flex min-h-11 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             清空
           </button>

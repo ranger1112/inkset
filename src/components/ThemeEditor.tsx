@@ -389,7 +389,7 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
       <div className="flex items-center justify-between border-b border-line pb-4">
         <Link
           href="/admin"
-          className="inline-flex items-center gap-1.5 text-xs text-ink-soft transition hover:text-foreground"
+          className="inline-flex min-h-11 items-center gap-1.5 pr-2 text-xs text-ink-soft transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <ChevronLeftIcon className="h-3.5 w-3.5" />
           返回管理

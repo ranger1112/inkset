@@ -182,7 +182,7 @@ export default function AdminPage() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="eyebrow">Admin · 编辑部后台</p>
-            <h1 className="display mt-3 text-4xl font-bold tracking-tight">
+            <h1 className="display mt-3 text-[clamp(2rem,5vw,2.5rem)] font-bold leading-[1.15] tracking-tight">
               主题管理
             </h1>
             <p className="mt-3 text-sm text-ink-soft">

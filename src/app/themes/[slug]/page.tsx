@@ -42,7 +42,7 @@ export default async function ThemeDetailPage({
       <div className="flex items-center justify-between border-b border-line pb-4">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 text-xs text-ink-soft transition hover:text-foreground"
+          className="inline-flex min-h-11 items-center gap-1.5 pr-2 text-xs text-ink-soft transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <ChevronLeftIcon className="h-3.5 w-3.5" />
           返回索引
@@ -65,7 +65,7 @@ export default async function ThemeDetailPage({
               <span className="h-px flex-1 bg-line" />
             </div>
 
-            <h1 className="display mt-4 text-[2.4rem] font-bold leading-[1.1] tracking-tight">
+            <h1 className="display mt-4 text-[clamp(1.9rem,5.5vw,2.5rem)] font-bold leading-[1.15] tracking-tight">
               {theme.name}
             </h1>
             <p className="mt-4 text-sm leading-7 text-ink-soft">
@@ -97,7 +97,7 @@ export default async function ThemeDetailPage({
                 <Link
                   key={tag}
                   href={`/?tag=${encodeURIComponent(tag)}`}
-                  className="text-xs text-ink-soft underline decoration-line-strong decoration-1 underline-offset-4 transition hover:text-accent hover:decoration-accent"
+                  className="inline-flex min-h-11 items-center border border-line px-2.5 text-xs text-ink-soft transition hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
                   {tag}
                 </Link>

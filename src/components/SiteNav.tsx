@@ -26,11 +26,12 @@ export function SiteNav() {
             key={link.href}
             href={link.href}
             aria-current={active ? "page" : undefined}
-            className={`group flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-2 transition sm:px-4 ${
+            aria-label={`${link.label}页`}
+            className={`group flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap px-3 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-4 ${
               position > 0 ? "border-l border-line" : ""
             } ${active ? "text-foreground" : "text-muted hover:text-foreground"}`}
           >
-            <span className="eyebrow hidden !text-[9px] !tracking-[0.2em] sm:inline">
+            <span className="eyebrow hidden !text-[10px] !tracking-[0.2em] sm:inline">
               {link.index}
             </span>
             <span className="text-sm font-medium">{link.label}</span>

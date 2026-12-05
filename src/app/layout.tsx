@@ -15,7 +15,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex min-h-full flex-col">
         <header className="sticky top-0 z-20 border-b border-rule/85 bg-background/92 backdrop-blur-sm">
           <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-5">
-            <Link href="/" className="group flex items-center gap-3">
+            <Link
+              href="/"
+              className="group flex min-h-11 items-center gap-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
               <BrandMark />
               <span className="flex flex-col leading-none">
                 <span className="display text-[19px] font-bold tracking-tight">
@@ -37,11 +40,17 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 注入。
               </p>
             </div>
-            <div className="flex items-center gap-6 text-xs text-muted">
-              <Link href="/" className="transition hover:text-foreground">
+            <div className="flex items-center gap-2 text-xs text-muted">
+              <Link
+                href="/"
+                className="inline-flex min-h-11 items-center px-2 transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
                 画廊
               </Link>
-              <Link href="/admin" className="transition hover:text-foreground">
+              <Link
+                href="/admin"
+                className="inline-flex min-h-11 items-center px-2 transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
                 管理
               </Link>
               <span className="eyebrow !text-[10px]">P0 · 2026</span>

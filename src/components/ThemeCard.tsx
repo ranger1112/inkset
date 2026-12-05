@@ -46,7 +46,7 @@ export function ThemeCard({
         <span className="font-mono text-[11px] font-semibold tracking-[0.14em] text-foreground">
           {catalog}
         </span>
-        <span className="eyebrow !text-[9px]">
+        <span className="eyebrow !text-[10px]">
           {theme.ownerType === "community" ? "社区" : "官方"} · v{theme.version}
         </span>
       </div>
@@ -64,14 +64,14 @@ export function ThemeCard({
         >
           <div className="flex items-center justify-between">
             <span
-              className="text-[10px] font-medium tracking-[0.2em] uppercase"
+              className="text-[11px] font-medium tracking-[0.18em] uppercase"
               style={{ color: accent }}
             >
               {theme.category ? CATEGORY_LABELS[theme.category] ?? theme.category : "主题"}
             </span>
             <span
-              className="font-mono text-[10px]"
-              style={{ opacity: 0.4, color: tokens.page.color }}
+              className="font-mono text-[11px]"
+              style={{ opacity: 0.45, color: tokens.page.color }}
             >
               {theme.slug}
             </span>
@@ -139,7 +139,7 @@ export function ThemeCard({
           <h2 className="display text-xl font-bold leading-snug">
             <Link
               href={`/themes/${theme.slug}`}
-              className="transition hover:text-accent"
+              className="inline-flex min-h-11 items-center transition hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               {theme.name}
             </Link>
