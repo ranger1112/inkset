@@ -8,7 +8,7 @@ P0 阶段只做 **官方主题 + 画廊 + 管理编辑器**：管理员用 `ADMI
 
 ## 现在有什么
 
-- 画廊：搜索、标签筛选、按最新 / 下载 / 收藏排序
+- 画廊：搜索、标签筛选、按最新 / 下载 / 收藏排序、分页（每页 24，上限 100）
 - 主题详情：390px 手机宽度预览、元数据、下载 JSON
 - 管理后台：`ADMIN_TOKEN` 登录、主题列表、新建 / 编辑 / 发布 / 下架
 - 可视化编辑器：颜色、字号、行高、标题风格、间距、代码块、引用、表格
@@ -193,12 +193,14 @@ wechat-theme-gallery/
 │     ├─ theme-schema.ts     # Zod 协议 + 白名单
 │     ├─ render.ts           # Markdown -> 内联样式 HTML
 │     ├─ themes.ts           # 种子主题
+│     ├─ theme-query-params.ts # 列表查询参数解析（纯函数）
 │     ├─ theme-queries.ts
 │     ├─ prisma.ts
 │     └─ admin.ts
 ├─ scripts/
 │  ├─ check-themes.ts        # 种子主题校验（失败退出码 1）
 │  ├─ check-render.ts        # renderer + 安全校验（失败退出码 1）
+│  ├─ check-query-params.ts  # 查询参数与分页逻辑校验（失败退出码 1）
 │  ├─ e2e-admin.ts           # 管理 API 端到端测试（E2E_BASE_URL，默认 3000）
 │  └─ screenshot-admin.mjs   # 管理/编辑器截图（同上）
 ├─ docs/                     # 截图
@@ -209,7 +211,7 @@ wechat-theme-gallery/
 ## API
 
 ```text
-GET    /api/themes                      已发布主题列表（?q=&tag=&sort=）
+GET    /api/themes                      已发布主题列表（?q=&tag=&sort=&page=&pageSize=）
 GET    /api/themes/[slug]               主题详情
 POST   /api/themes/[slug]/download      下载 JSON + 下载计数
 POST   /api/render                      Markdown + tokens -> 内联 HTML
