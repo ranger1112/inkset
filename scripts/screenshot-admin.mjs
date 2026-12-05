@@ -60,9 +60,13 @@ page.on("response", (response) => {
   }
 });
 
+// 隐藏 Next.js 开发指示器，避免截图里出现左下角角标
+const hideDevOverlay = () =>
+  page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+
 await page.goto(`${BASE}/admin`, { waitUntil: "domcontentloaded" });
 await page.evaluate(
-  (token) => sessionStorage.setItem("themedock:admin-token", token),
+  (token) => sessionStorage.setItem("inkset:admin-token", token),
   env.ADMIN_TOKEN,
 );
 await page.goto(`${BASE}/admin`, { waitUntil: "domcontentloaded" });
@@ -73,6 +77,7 @@ await page.waitForFunction(
   { timeout: 15000 },
 );
 await new Promise((resolve) => setTimeout(resolve, 1200));
+await hideDevOverlay();
 await page.screenshot({ path: "docs/admin.png" });
 const adminText = await page.evaluate(() => document.body.innerText);
 console.log("admin text:", adminText.slice(0, 200).replace(/\n/g, " | "));
@@ -87,6 +92,7 @@ await page.waitForFunction(
   { timeout: 15000 },
 );
 await new Promise((resolve) => setTimeout(resolve, 800));
+await hideDevOverlay();
 await page.screenshot({ path: "docs/editor.png" });
 const hasPreview = await page.evaluate(
   () => !!document.querySelector('section[style*="background"]'),

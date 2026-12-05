@@ -1,4 +1,4 @@
-# ThemeDock · 公众号主题库
+# Inkset · 公众号主题库
 
 [![CI](https://github.com/ranger1112/wechat-theme-gallery/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ranger1112/wechat-theme-gallery/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)

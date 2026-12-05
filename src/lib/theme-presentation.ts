@@ -17,8 +17,8 @@ export function borderColorOf(border?: string | null): string | null {
   return match ? match[1].trim() : null;
 }
 
-/** 卡片主色：优先 H2 左边框色，其次链接色，最后回退到品牌青绿。 */
-export function accentOf(tokens: ThemeTokens, fallback = "#1f4f49"): string {
+/** 卡片主色：优先 H2 左边框色，其次链接色，最后回退到品牌朱砂红。 */
+export function accentOf(tokens: ThemeTokens, fallback = "#d94426"): string {
   return (
     borderColorOf(tokens.headings.h2.borderLeft) ??
     tokens.link.color ??

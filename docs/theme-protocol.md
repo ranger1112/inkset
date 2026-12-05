@@ -1,6 +1,6 @@
 # 主题协议 v1
 
-ThemeDock 的主题是一个 **JSON 设计令牌文档**，不是 CSS、不是 HTML、不是 JS。服务端用这份令牌驱动 Markdown renderer 生成内联样式 HTML。
+Inkset 的主题是一个 **JSON 设计令牌文档**，不是 CSS、不是 HTML、不是 JS。服务端用这份令牌驱动 Markdown renderer 生成内联样式 HTML。
 
 任何工具想读写本项目的主题文件，只要遵守这份文档即可互通。唯一的权威实现是 [`src/lib/theme-schema.ts`](../src/lib/theme-schema.ts)；本文与代码不一致时以代码为准。
 

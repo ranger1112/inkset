@@ -13,8 +13,8 @@ type ThemeOption = {
   tokens: ThemeTokens;
 };
 
-const STORAGE_KEY = "themedock:studio-markdown";
-const STORAGE_THEME = "themedock:studio-theme";
+const STORAGE_KEY = "inkset:studio-markdown";
+const STORAGE_THEME = "inkset:studio-theme";
 
 export function Studio({ themes }: { themes: ThemeOption[] }) {
   const [markdown, setMarkdown] = useState(SAMPLE_MARKDOWN);

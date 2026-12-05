@@ -7,7 +7,7 @@ import type { ThemeTokens } from "@/lib/theme-schema";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "在线排版 · ThemeDock",
+  title: "在线排版 · Inkset",
   description: "选一套主题，把 Markdown 排版成可直接粘贴进公众号的富文本。",
 };
 

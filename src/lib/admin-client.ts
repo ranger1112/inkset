@@ -1,4 +1,4 @@
-const KEY = "themedock:admin-token";
+const KEY = "inkset:admin-token";
 
 export function getAdminToken() {
   if (typeof window === "undefined") return "";

@@ -1,17 +1,17 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f4f1e9;
-  --foreground: #191713;
-  --accent: #1f4f49;
-  --accent-strong: #173d38;
-  --accent-soft: #e2ece9;
-  --line: #ddd6c7;
-  --line-strong: #c9bfab;
-  --muted: #8b8377;
-  --ink-soft: #5f584d;
-  --card: #fffdf8;
-  --rule: #191713;
+  --background: #fbf8f3;
+  --foreground: #161412;
+  --accent: #d94426;
+  --accent-strong: #b83319;
+  --accent-soft: #fceae4;
+  --line: #e5ddd2;
+  --line-strong: #cfc4b5;
+  --muted: #8a8177;
+  --ink-soft: #575049;
+  --card: #ffffff;
+  --rule: #161412;
 }
 
 @theme inline {
@@ -67,7 +67,7 @@
   }
 
   ::selection {
-    background: #d6e4df;
+    background: #fad9ce;
   }
 
   input,
@@ -116,7 +116,7 @@
   background: linear-gradient(
     90deg,
     var(--line) 25%,
-    #efe9dc 50%,
+    #f5efe6 50%,
     var(--line) 75%
   );
   background-size: 200% 100%;

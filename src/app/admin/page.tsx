@@ -257,11 +257,11 @@ export default function AdminPage() {
                 <span
                   aria-hidden
                   className="grid h-9 w-9 shrink-0 place-items-center border border-line"
-                  style={{ background: theme.tokens?.page?.background ?? "#f4f1ea" }}
+                  style={{ background: theme.tokens?.page?.background ?? "#fbf8f3" }}
                 >
                   <span
                     className="h-3.5 w-3.5"
-                    style={{ background: theme.tokens?.link?.color ?? "#1f4f49" }}
+                    style={{ background: theme.tokens?.link?.color ?? "#d94426" }}
                   />
                 </span>
                 <div className="min-w-0">

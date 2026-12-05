@@ -100,7 +100,7 @@ export default async function Home({
         <div className="flex items-start justify-between gap-6">
           <div className="max-w-3xl">
             <div className="flex items-center gap-3">
-              <span className="eyebrow">WeChat Theme Gallery</span>
+              <span className="eyebrow">Inkset Theme Gallery</span>
               <span className="h-px flex-1 bg-line" />
               <span className="eyebrow">Issue 01</span>
             </div>

@@ -5,7 +5,7 @@ import { SiteNav } from "@/components/SiteNav";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "ThemeDock · 公众号主题库",
+  title: "Inkset · 公众号主题库",
   description: "浏览、预览、创作公众号排版主题。",
 };
 
@@ -22,7 +22,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <BrandMark />
               <span className="flex flex-col leading-none">
                 <span className="display text-[19px] font-bold tracking-tight">
-                  ThemeDock
+                  Inkset
                 </span>
                 <span className="eyebrow mt-1">公众号主题库</span>
               </span>
@@ -34,7 +34,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <footer className="border-t border-rule">
           <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-5 py-10 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <p className="display text-lg font-bold">ThemeDock</p>
+              <p className="display text-lg font-bold">Inkset</p>
               <p className="mt-2 max-w-sm text-xs leading-6 text-muted">
                 主题是数据，不是代码。受限 JSON 设计令牌，可预览、可导出、无 CSS/JS
                 注入。
