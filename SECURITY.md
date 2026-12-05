@@ -4,9 +4,7 @@
 
 **请不要开公开 issue。**
 
-推荐用 GitHub 的私密漏洞报告：仓库 → **Security** → **Report a vulnerability**。
-
-如果该入口不可用，直接联系维护者：`1648186705@qq.com`，邮件标题写 `[ThemeDock Security]`。
+推荐用 GitHub 的私密漏洞报告：仓库 → **Security** → **Report a vulnerability**（该入口已开启）。
 
 请附上：
 
