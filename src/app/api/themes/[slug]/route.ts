@@ -8,8 +8,26 @@ export async function GET(
   { params }: { params: Promise<{ slug: string }> },
 ) {
   const { slug } = await params;
+  // 只返回公开字段，避免把 ownerId / coverUrl 等内部信息暴露给匿名访问者
   const theme = await prisma.theme.findFirst({
     where: { slug, status: "published" },
+    select: {
+      schemaVersion: true,
+      slug: true,
+      name: true,
+      description: true,
+      platform: true,
+      category: true,
+      tags: true,
+      license: true,
+      version: true,
+      price: true,
+      currency: true,
+      tokens: true,
+      ownerType: true,
+      downloads: true,
+      favorites: true,
+    },
   });
 
   if (!theme) {

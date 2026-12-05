@@ -31,7 +31,10 @@ export function css(obj: Record<string, unknown> = {}) {
     .join(";");
 }
 
-const alignStyle = (align?: string) => (align ? `text-align:${align};` : "");
+// 对齐取值来自 marked 的 token（left/center/right），仍是外部数据，做一次白名单
+const ALIGNMENT = new Set(["left", "center", "right"]);
+const alignStyle = (align?: string) =>
+  align && ALIGNMENT.has(align) ? `text-align:${align};` : "";
 
 export function renderMarkdown(
   markdown: string,
@@ -157,7 +160,13 @@ export function renderMarkdown(
           )
           .join("")}</tbody>`
       : "";
-    return `<section style="margin:20px 0;overflow-x:auto;"><table style="border-collapse:collapse;width:100%;font-size:${table.fontSize};">${thead}${tbody}</table></section>\n`;
+    // 表格容器同样走 css()，避免 token 值绕过属性转义
+    const tableStyle = css({
+      borderCollapse: "collapse",
+      width: "100%",
+      fontSize: table.fontSize,
+    });
+    return `<section style="${css({ margin: "20px 0", overflowX: "auto" })}"><table style="${tableStyle}">${thead}${tbody}</table></section>\n`;
   };
 
   renderer.hr = () => `<hr style="${css(hr)}">\n`;

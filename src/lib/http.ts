@@ -11,7 +11,29 @@ export async function readJsonObjectBody(
   req: Request,
   maxBytes: number,
 ): Promise<JsonObjectResult> {
-  const raw = await req.text();
+  // 先看声明的 Content-Length，超限直接拒绝，避免把大 body 整个读进内存
+  const declaredLength = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "请求体超过大小限制" },
+        { status: 413 },
+      ),
+    };
+  }
+
+  let raw: string;
+  try {
+    raw = await req.text();
+  } catch {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "读取请求体失败" }, { status: 400 }),
+    };
+  }
+
+  // 未声明 Content-Length（分块传输）时，读完再兜一次
   if (Buffer.byteLength(raw, "utf8") > maxBytes) {
     return {
       ok: false,

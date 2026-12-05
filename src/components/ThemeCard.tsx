@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { DownloadIcon, HeartIcon } from "@/components/icons";
-import type { ThemeTokens } from "@/lib/theme-schema";
+import {
+  accentOf,
+  borderColorOf,
+  parseTokensSafe,
+} from "@/lib/theme-presentation";
 
 type ThemeCardTheme = {
   slug: string;
@@ -31,12 +35,10 @@ export function ThemeCard({
   theme: ThemeCardTheme;
   catalog: string;
 }) {
-  const tokens = theme.tokens as ThemeTokens;
-  const accent =
-    tokens.headings.h2.borderLeft?.split(" ").pop() ||
-    tokens.link.color ||
-    "#1f4f49";
-  const quoteBorder = tokens.blockquote.borderLeft?.split(" ").pop() || accent;
+  // 历史记录可能不符合当前 schema：解析失败时退回默认样式，避免整卡崩溃
+  const tokens = parseTokensSafe(theme.tokens);
+  const accent = accentOf(tokens);
+  const quoteBorder = borderColorOf(tokens.blockquote.borderLeft) ?? accent;
 
   return (
     <article className="group flex flex-col">

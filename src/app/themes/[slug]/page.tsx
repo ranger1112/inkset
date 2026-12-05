@@ -6,7 +6,7 @@ import { ChevronLeftIcon } from "@/components/icons";
 import { prisma } from "@/lib/prisma";
 import { renderMarkdown } from "@/lib/render";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
-import type { ThemeTokens } from "@/lib/theme-schema";
+import { parseTokensSafe } from "@/lib/theme-presentation";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +31,8 @@ export default async function ThemeDetailPage({
 
   if (!theme) notFound();
 
-  const html = renderMarkdown(SAMPLE_MARKDOWN, theme.tokens as ThemeTokens, {
+  // 运行时校验 DB 里的 tokens；历史记录不匹配时退回默认样式而不是抛错
+  const html = renderMarkdown(SAMPLE_MARKDOWN, parseTokensSafe(theme.tokens), {
     mode: "wechat",
     breaks: true,
   });

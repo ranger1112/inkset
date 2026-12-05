@@ -66,9 +66,11 @@ export default function AdminPage() {
           });
           if (!response.ok) throw new Error("invalid token");
           if (cancelled) return;
+          // 先加载数据再进入已登录态：列表失败时保持未登录，避免空表格无提示
+          await loadThemes();
+          if (cancelled) return;
           setAuthed(true);
           setTokenInput(saved);
-          await loadThemes();
         } catch {
           clearAdminToken();
         }
@@ -98,8 +100,8 @@ export default function AdminPage() {
         );
       }
       setAdminToken(token);
-      setAuthed(true);
       await loadThemes();
+      setAuthed(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

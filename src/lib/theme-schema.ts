@@ -256,7 +256,14 @@ export const themeInputSchema = z.strictObject({
   description: z.string().trim().min(1, "描述不能为空").max(200),
   platform: z.literal("wechat").default("wechat"),
   category: z.enum(CATEGORIES).optional(),
-  tags: z.array(z.string().trim().min(1).max(12)).min(1, "至少一个标签").max(5, "最多 5 个标签"),
+  tags: z
+    .array(z.string().trim().min(1).max(12))
+    .min(1, "至少一个标签")
+    .max(5, "最多 5 个标签")
+    .refine(
+      (tags) => new Set(tags).size === tags.length,
+      "标签不能重复",
+    ),
   license: z.enum(LICENSES),
   version: z.string().regex(/^\d+\.\d+\.\d+$/, "版本号必须是 SemVer，例如 1.0.0"),
   price: z.number().int().min(0).default(0),

@@ -2,6 +2,8 @@ import { css, renderMarkdown } from "../src/lib/render";
 import { SAMPLE_MARKDOWN } from "../src/lib/sample";
 import { seedThemes } from "../src/lib/themes";
 import { themeInputSchema } from "../src/lib/theme-schema";
+import { accentOf, borderColorOf, parseTokensSafe } from "../src/lib/theme-presentation";
+import { SAMPLE_TOKENS } from "../src/lib/theme-defaults";
 
 let failures = 0;
 
@@ -83,6 +85,45 @@ check(
   css({ fontFamily: seedThemes[0].tokens.page.fontFamily }).includes(
     seedThemes[0].tokens.page.fontFamily ?? "",
   ),
+);
+
+// —— 表格字号同样必须经过 css() 转义 ——
+const evilTable = JSON.parse(JSON.stringify(seedThemes[0].tokens));
+evilTable.table.fontSize = '16px" onmouseover="alert(1)';
+const evilTableHtml = renderMarkdown("| a |\n|---|\n| b |", evilTable);
+check(
+  "表格字号不能逃逸属性",
+  !evilTableHtml.includes('onmouseover="'),
+);
+
+// —— 边框颜色提取 ——
+check(
+  "边框色：rgb 带空格不被截断",
+  borderColorOf("1px solid rgb(1, 2, 3)") === "rgb(1, 2, 3)",
+);
+check("边框色：none 返回 null", borderColorOf("none") === null);
+check("边框色：0 返回 null", borderColorOf("0") === null);
+check("边框色：空值返回 null", borderColorOf(undefined) === null);
+check(
+  "边框色：默认色不被当成边框色",
+  accentOf({
+    ...seedThemes[0].tokens,
+    headings: {
+      ...seedThemes[0].tokens.headings,
+      h2: { ...seedThemes[0].tokens.headings.h2, borderLeft: "none" },
+    },
+  }) === seedThemes[0].tokens.link.color,
+);
+
+// —— tokens 安全解析 ——
+check(
+  "不合法 tokens 回落到默认值",
+  parseTokensSafe({ page: {} }).page.background === SAMPLE_TOKENS.page.background,
+);
+check(
+  "合法 tokens 原样解析",
+  parseTokensSafe(seedThemes[0].tokens).page.background ===
+    seedThemes[0].tokens.page.background,
 );
 
 if (failures > 0) {

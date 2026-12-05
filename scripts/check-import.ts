@@ -7,6 +7,7 @@ import {
   normalizeLineHeight,
   normalizeSpacing,
 } from "../src/lib/theme-extract";
+import { seedThemes } from "../src/lib/themes";
 import { themeInputSchema } from "../src/lib/theme-schema";
 import { compareSemver, stableStringify } from "../src/lib/theme-versioning";
 
@@ -176,6 +177,15 @@ check("semver：1.0.1 < 1.1.0", compareSemver("1.0.1", "1.1.0") < 0);
 check("semver：2.0.0 > 1.9.9", compareSemver("2.0.0", "1.9.9") > 0);
 check("semver：1.10.0 > 1.9.0（按数字而非字典序）", compareSemver("1.10.0", "1.9.0") > 0);
 check("semver：1.0.10 > 1.0.9", compareSemver("1.0.10", "1.0.9") > 0);
+
+// —— 重复标签必须被拒绝 ——
+const dupTags = JSON.parse(JSON.stringify(seedThemes[0]));
+dupTags.tags = ["极简", "极简"];
+check("重复标签被拒绝", !themeInputSchema.safeParse(dupTags).success);
+
+const okTags = JSON.parse(JSON.stringify(seedThemes[0]));
+okTags.tags = ["极简", "长文"];
+check("不同标签通过", themeInputSchema.safeParse(okTags).success);
 
 if (failures > 0) {
   console.error(`${failures} 项失败`);

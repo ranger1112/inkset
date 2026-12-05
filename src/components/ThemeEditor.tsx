@@ -264,7 +264,10 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
     setError("");
     setNotice("");
     try {
-      const body = JSON.stringify({ ...payload, status: nextStatus });
+      // 「保存草稿」只保存内容，不改变已发布主题的可见状态；
+      // 真正下架走单独的 unpublish 接口。
+      const statusToSend = nextStatus === "published" ? "published" : status;
+      const body = JSON.stringify({ ...payload, status: statusToSend });
       const response =
         mode === "create"
           ? await adminFetch("/api/admin/themes", {
@@ -283,7 +286,13 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
         return;
       }
       setStatus(data.theme.status === "published" ? "published" : "draft");
-      setNotice(nextStatus === "published" ? "已发布" : "草稿已保存");
+      setNotice(
+        nextStatus === "published"
+          ? "已发布"
+          : data.theme.status === "published"
+            ? "内容已保存，主题仍在发布中"
+            : "草稿已保存",
+      );
       if (mode === "create") {
         router.replace(`/admin/themes/${data.theme.id}/edit`);
       }
