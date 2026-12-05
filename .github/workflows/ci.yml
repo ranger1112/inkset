@@ -31,6 +31,10 @@ jobs:
       ADMIN_EMAIL: admin@inkset.local
       ADMIN_PASSWORD: ci-only-admin-password-not-a-secret
       AUTH_DEBUG_TOKENS: "1"
+      # CI 用 next start（NODE_ENV=production），需要显式豁免才能拿到调试链接
+      CI_ALLOW_DEBUG_TOKENS: "1"
+      # 没有可信反向代理，按 IP 限流退化为共享桶
+      TRUST_PROXY: "0"
 
     steps:
       - uses: actions/checkout@v7

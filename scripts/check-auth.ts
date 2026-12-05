@@ -1,3 +1,4 @@
+import { debugTokensEnabled } from "../src/lib/auth/debug";
 import { constantTimeEqual } from "../src/lib/auth/crypto";
 import {
   emailSchema,
@@ -106,6 +107,75 @@ async function main() {
   check("javascript: 拒绝", safeNextPath("javascript:alert(1)") === "/");
   check("非字符串回退", safeNextPath(undefined) === "/");
   check("自定义 fallback 生效", safeNextPath("//evil", "/login") === "/login");
+
+  // —— 调试链接开关（生产环境必须关闭） ——
+  const savedEnv = {
+    NODE_ENV: process.env.NODE_ENV,
+    AUTH_DEBUG_TOKENS: process.env.AUTH_DEBUG_TOKENS,
+    CI_ALLOW_DEBUG_TOKENS: process.env.CI_ALLOW_DEBUG_TOKENS,
+    APP_ORIGIN: process.env.APP_ORIGIN,
+    TRUST_PROXY: process.env.TRUST_PROXY,
+  };
+
+  process.env.AUTH_DEBUG_TOKENS = "1";
+  process.env.APP_ORIGIN = "http://localhost:3000";
+
+  (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+  delete process.env.CI_ALLOW_DEBUG_TOKENS;
+  check("生产环境即使开了 AUTH_DEBUG_TOKENS 也关闭", !debugTokensEnabled());
+
+  process.env.CI_ALLOW_DEBUG_TOKENS = "1";
+  check("CI 显式豁免后可用", debugTokensEnabled());
+
+  delete process.env.CI_ALLOW_DEBUG_TOKENS;
+  (process.env as Record<string, string | undefined>).NODE_ENV = "development";
+  check("开发环境 + localhost 可用", debugTokensEnabled());
+
+  process.env.APP_ORIGIN = "https://inkset.example.com";
+  check("公网域名一律关闭", !debugTokensEnabled());
+
+  process.env.APP_ORIGIN = "http://127.0.0.1:3000";
+  check("127.0.0.1 可用", debugTokensEnabled());
+
+  process.env.AUTH_DEBUG_TOKENS = "0";
+  check("未显式开启时关闭", !debugTokensEnabled());
+
+  // —— 客户端标识（防伪造 X-Forwarded-For） ——
+  const { getClientKey } = await import("../src/lib/request-identity");
+  const spoofed = new Request("http://localhost/", {
+    headers: { "x-forwarded-for": "1.2.3.4" },
+  });
+
+  delete process.env.TRUST_PROXY;
+  check("未声明代理时忽略 X-Forwarded-For", getClientKey(spoofed) === "local");
+
+  process.env.TRUST_PROXY = "0";
+  check("TRUST_PROXY=0 时忽略转发头", getClientKey(spoofed) === "local");
+
+  process.env.TRUST_PROXY = "1";
+  check("声明代理后采信 X-Forwarded-For", getClientKey(spoofed) === "1.2.3.4");
+
+  const invalidIp = new Request("http://localhost/", {
+    headers: { "x-forwarded-for": "not-an-ip" },
+  });
+  check("非法 IP 回落到 local", getClientKey(invalidIp) === "local");
+
+  const realIpOnly = new Request("http://localhost/", {
+    headers: { "x-real-ip": "5.6.7.8" },
+  });
+  check("无 XFF 时采信 x-real-ip", getClientKey(realIpOnly) === "5.6.7.8");
+
+  process.env.TRUST_PROXY = "1";
+  const chain = new Request("http://localhost/", {
+    headers: { "x-forwarded-for": "9.9.9.9, 10.0.0.1" },
+  });
+  check("多跳链路取第一段", getClientKey(chain) === "9.9.9.9");
+
+  // 还原环境
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
 
   // —— 邮件头清洗 ——
   const msg = buildMessage({

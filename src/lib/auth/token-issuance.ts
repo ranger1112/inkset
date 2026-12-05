@@ -74,6 +74,51 @@ export async function issueAuthToken(
 }
 
 /**
+ * 签发令牌，但**不等待发信完成**。
+ *
+ * 用于找回密码 / 重发验证这类「恒返回成功」的接口：真实邮箱要走
+ * SMTP 往返，不存在的邮箱立刻返回，两者耗时差就是可观测的账号枚举
+ * 信道。把发信挪到响应之后，接口耗时就只取决于数据库写入。
+ *
+ * 失败只记日志，不影响调用方——否则「发信失败」本身又成了信号。
+ */
+export async function issueAuthTokenDeferred(
+  userId: string,
+  email: string,
+  purpose: AuthTokenPurpose,
+): Promise<IssuedToken> {
+  const raw = createOpaqueToken();
+  const expiresAt = new Date(Date.now() + TTL_MS[purpose]);
+
+  await prisma.$transaction([
+    prisma.authToken.deleteMany({
+      where: { userId, purpose, usedAt: null },
+    }),
+    prisma.authToken.create({
+      data: {
+        tokenHash: sha256(raw),
+        userId,
+        purpose,
+        expiresAt,
+      },
+    }),
+  ]);
+
+  const copy = COPY[purpose];
+  const url = buildLink(copy.path, { token: raw });
+
+  void sendMail({
+    to: email,
+    subject: copy.subject,
+    text: [copy.lead, "", url, "", copy.tail].join("\n"),
+  }).catch((error: unknown) => {
+    console.error("[auth] 延迟发送邮件失败", error);
+  });
+
+  return { url, expiresAt };
+}
+
+/**
  * 原子消费令牌。
  *
  * 用条件 updateMany 保证并发下只有一次能成功：两个请求同时拿

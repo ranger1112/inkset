@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
-import { adminGuard } from "@/lib/admin";
+import { adminGuard, adminWriteGuard } from "@/lib/admin";
 import { MAX_THEME_JSON_BYTES, readJsonObjectBody } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { formatZodError, themeInputSchema } from "@/lib/theme-schema";
@@ -13,7 +13,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const guard = await adminGuard();
-  if (guard) return guard;
+  if (!guard.ok) return guard.response;
 
   const { id } = await params;
   const theme = await prisma.theme.findUnique({ where: { id } });
@@ -27,8 +27,8 @@ export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const guard = await adminGuard();
-  if (guard) return guard;
+  const guard = await adminWriteGuard(req);
+  if (!guard.ok) return guard.response;
 
   const { id } = await params;
   const existing = await prisma.theme.findUnique({ where: { id } });

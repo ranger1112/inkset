@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { adminGuard } from "@/lib/admin";
+import { adminWriteGuard } from "@/lib/admin";
 import { MAX_THEME_JSON_BYTES, readJsonObjectBody } from "@/lib/http";
 import { formatZodError, themeInputSchema } from "@/lib/theme-schema";
 
 export async function POST(req: Request) {
-  const guard = await adminGuard();
-  if (guard) return guard;
+  const guard = await adminWriteGuard(req);
+  if (!guard.ok) return guard.response;
 
   const bodyResult = await readJsonObjectBody(req, MAX_THEME_JSON_BYTES);
   if (!bodyResult.ok) return bodyResult.response;

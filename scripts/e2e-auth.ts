@@ -304,6 +304,40 @@ async function main() {
   });
   check("跨站 Origin 被拒 403", csrf.status === 403, csrf.status);
 
+  // 后台写接口同样要有同源校验（纵深防御，不只是 auth 路由）
+  await fetch(`${BASE}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      email: process.env.ADMIN_EMAIL ?? "admin@inkset.local",
+      password: process.env.ADMIN_PASSWORD ?? "",
+    }),
+  }).then(async (response) => {
+    const adminCookie = cookieValue(response, "inkset_session");
+    if (!adminCookie) return;
+
+    const adminCsrf = await fetch(`${BASE}/api/admin/validate`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        cookie: `inkset_session=${adminCookie}`,
+        origin: "https://evil.example",
+      },
+      body: JSON.stringify({ slug: "csrf-probe" }),
+    });
+    check("后台写接口跨站被拒 403", adminCsrf.status === 403, adminCsrf.status);
+
+    const adminForm = await fetch(`${BASE}/api/admin/validate`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: `inkset_session=${adminCookie}`,
+      },
+      body: "slug=csrf-probe",
+    });
+    check("后台写接口要求 JSON 415", adminForm.status === 415, adminForm.status);
+  });
+
   // ── 清理 ──
   await prisma.user.deleteMany({ where: { email } });
   await prisma.theme.update({

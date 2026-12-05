@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
-import { adminGuard } from "@/lib/admin";
+import { adminWriteGuard } from "@/lib/admin";
 import { prisma } from "@/lib/prisma";
 
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const guard = await adminGuard();
-  if (guard) return guard;
+  const guard = await adminWriteGuard(req);
+  if (!guard.ok) return guard.response;
 
   const { id } = await params;
   const existing = await prisma.theme.findUnique({ where: { id } });

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
-import { requireAdmin } from "@/lib/admin";
+import { adminWriteGuard, requireAdmin } from "@/lib/admin";
 import { MAX_THEME_JSON_BYTES, readJsonObjectBody } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { formatZodError, themeInputSchema } from "@/lib/theme-schema";
@@ -19,7 +19,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const guard = await requireAdmin();
+  const guard = await adminWriteGuard(req);
   if (!guard.ok) return guard.response;
 
   const bodyResult = await readJsonObjectBody(req, MAX_THEME_JSON_BYTES);

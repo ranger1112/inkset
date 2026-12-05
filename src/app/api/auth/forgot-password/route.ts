@@ -4,7 +4,7 @@ import { debugTokensEnabled, debugUrl } from "@/lib/auth/debug";
 import { forgotPasswordSchema } from "@/lib/auth/email";
 import { isMailerConfigured } from "@/lib/auth/mailer";
 import { checkForgotAllowed } from "@/lib/auth/rate-limits";
-import { issueAuthToken } from "@/lib/auth/token-issuance";
+import { issueAuthTokenDeferred } from "@/lib/auth/token-issuance";
 import { MAX_THEME_JSON_BYTES, readJsonObjectBody } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 
@@ -49,7 +49,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true });
   }
 
-  const issued = await issueAuthToken(user.id, user.email, "reset_password");
+  // 不等待发信：真实邮箱和不存在邮箱的耗时必须一致，否则可枚举账号
+  const issued = await issueAuthTokenDeferred(
+    user.id,
+    user.email,
+    "reset_password",
+  );
 
   return NextResponse.json({
     ok: true,

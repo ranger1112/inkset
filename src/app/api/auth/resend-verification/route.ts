@@ -3,7 +3,7 @@ import { requireJsonContentType, sameOriginError } from "@/lib/auth/csrf";
 import { debugUrl } from "@/lib/auth/debug";
 import { forgotPasswordSchema } from "@/lib/auth/email";
 import { checkForgotAllowed } from "@/lib/auth/rate-limits";
-import { issueAuthToken } from "@/lib/auth/token-issuance";
+import { issueAuthTokenDeferred } from "@/lib/auth/token-issuance";
 import { MAX_THEME_JSON_BYTES, readJsonObjectBody } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 
@@ -39,7 +39,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true });
   }
 
-  const issued = await issueAuthToken(user.id, user.email, "verify_email");
+  // 同样不等待发信，避免与「邮箱不存在」形成时间差
+  const issued = await issueAuthTokenDeferred(
+    user.id,
+    user.email,
+    "verify_email",
+  );
 
   return NextResponse.json({
     ok: true,
