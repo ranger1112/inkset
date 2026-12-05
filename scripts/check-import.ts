@@ -8,7 +8,7 @@ import {
   normalizeSpacing,
 } from "../src/lib/theme-extract";
 import { themeInputSchema } from "../src/lib/theme-schema";
-import { stableStringify } from "../src/lib/theme-versioning";
+import { compareSemver, stableStringify } from "../src/lib/theme-versioning";
 
 let failures = 0;
 function check(name: string, ok: boolean) {
@@ -168,6 +168,14 @@ check(
   "stableStringify：嵌套数组顺序敏感",
   stableStringify({ list: [1, 2] }) !== stableStringify({ list: [2, 1] }),
 );
+
+// —— SemVer 比较（版本回退防护） ——
+check("semver：相同版本为 0", compareSemver("1.0.0", "1.0.0") === 0);
+check("semver：1.1.0 > 1.0.1", compareSemver("1.1.0", "1.0.1") > 0);
+check("semver：1.0.1 < 1.1.0", compareSemver("1.0.1", "1.1.0") < 0);
+check("semver：2.0.0 > 1.9.9", compareSemver("2.0.0", "1.9.9") > 0);
+check("semver：1.10.0 > 1.9.0（按数字而非字典序）", compareSemver("1.10.0", "1.9.0") > 0);
+check("semver：1.0.10 > 1.0.9", compareSemver("1.0.10", "1.0.9") > 0);
 
 if (failures > 0) {
   console.error(`${failures} 项失败`);
