@@ -1,6 +1,7 @@
 # ThemeDock · 公众号主题库
 
 [![CI](https://github.com/ranger1112/wechat-theme-gallery/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ranger1112/wechat-theme-gallery/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 公众号排版主题的浏览、预览、创作平台。主题是**受限 JSON 设计令牌**，不是 CSS/JS——安全、可预览、可导出。
 
@@ -130,7 +131,10 @@ src/lib/    theme-schema（协议）· render（Markdown→内联 HTML）· them
 src/app/    page.tsx 画廊 · themes/[slug] · studio · admin（编辑器 / import）· api
 scripts/    check-*.ts 协议与安全回归（失败退出码 1）· e2e-admin.ts 端到端 · screenshot-admin.mjs
 prisma/     schema.prisma（User / Theme / ThemeVersion）· seed.ts
+docs/       theme-protocol.md（完整协议：18 组 tokens 字段表）
 ```
+
+完整协议见 **[docs/theme-protocol.md](docs/theme-protocol.md)**：顶层字段约束、8 种取值类型、18 组 token 的每个字段与渲染映射、版本语义。
 
 ## 常见问题
 
@@ -146,3 +150,10 @@ prisma/     schema.prisma（User / Theme / ThemeVersion）· seed.ts
 P0 官方画廊 + 管理编辑器（当前）→ P1 账号 / 投稿 / 审核 → P2 收藏 / 创作者主页 → P3 付费字段 → P4 多平台 renderer（小红书 / 知乎 / 百家号）。
 
 更多截图见 [docs/](docs/)：主题详情、暗色主题、Studio、文章导入、移动端、管理后台。
+
+## 参与
+
+- 贡献流程与提交规范：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 漏洞报告：[SECURITY.md](SECURITY.md)（**不要开公开 issue**）
+- 协议实现：[docs/theme-protocol.md](docs/theme-protocol.md) · 权威代码 [`src/lib/theme-schema.ts`](src/lib/theme-schema.ts)
+- 协议：[MIT](LICENSE)
