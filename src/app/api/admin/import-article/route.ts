@@ -20,7 +20,7 @@ function slugFromTitle(title: string, fallbackSeed: string) {
 }
 
 export async function POST(req: Request) {
-  const guard = adminGuard(req);
+  const guard = await adminGuard();
   if (guard) return guard;
 
   const bodyResult = await readJsonObjectBody(req, MAX_THEME_JSON_BYTES);

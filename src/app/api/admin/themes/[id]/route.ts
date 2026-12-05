@@ -12,7 +12,7 @@ export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const guard = adminGuard(req);
+  const guard = await adminGuard();
   if (guard) return guard;
 
   const { id } = await params;
@@ -27,7 +27,7 @@ export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const guard = adminGuard(req);
+  const guard = await adminGuard();
   if (guard) return guard;
 
   const { id } = await params;
