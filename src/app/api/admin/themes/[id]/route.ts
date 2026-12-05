@@ -54,13 +54,8 @@ export async function PUT(
       ? rawStatus
       : existing.status;
 
-  // 先检查再写入：版本回退或同版本内容变化都拒绝，避免静默覆盖历史
-  const check = await checkVersionConflict(
-    id,
-    theme.version,
-    theme.tokens,
-    existing.version,
-  );
+  // 先检查再写入：已发布过的版本不允许回退或改内容
+  const check = await checkVersionConflict(id, theme.version, theme.tokens);
   if (!check.ok) {
     return NextResponse.json(
       { error: check.error, currentVersion: theme.version },

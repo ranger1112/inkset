@@ -31,26 +31,38 @@ export function compareSemver(a: string, b: string): number {
 /**
  * 发布前的版本检查。
  *
+ * 草稿阶段版本号只是标签，随便改；只有已经存在版本记录（即发布过）时，
+ * 才要求版本号不能回退、同版本内容不能变。
+ *
  * - 同版本已存在且内容未变 -> 幂等，允许继续但不新建记录
  * - 同版本已存在但内容变了 -> 拒绝，避免静默覆盖历史
- * - 版本号低于当前主题版本 -> 拒绝，避免悄悄降级
+ * - 版本记录里最大版本高于提交版本 -> 拒绝，避免悄悄降级
  */
 export async function checkVersionConflict(
   themeId: string,
   version: string,
   tokens: unknown,
-  currentVersion?: string,
 ): Promise<VersionCheck> {
-  if (currentVersion && compareSemver(version, currentVersion) < 0) {
+  const versions = await prisma.themeVersion.findMany({
+    where: { themeId },
+    select: { version: true, tokens: true },
+    orderBy: { createdAt: "asc" },
+  });
+
+  if (versions.length === 0) return { ok: true, exists: false };
+
+  const highest = versions.reduce(
+    (max, item) => (compareSemver(item.version, max) > 0 ? item.version : max),
+    versions[0].version,
+  );
+  if (compareSemver(version, highest) < 0) {
     return {
       ok: false,
-      error: `版本号不能回退：当前为 ${currentVersion}，提交的是 ${version}`,
+      error: `版本号不能回退：已发布到 ${highest}，提交的是 ${version}`,
     };
   }
 
-  const existing = await prisma.themeVersion.findUnique({
-    where: { themeId_version: { themeId, version } },
-  });
+  const existing = versions.find((item) => item.version === version);
   if (!existing) return { ok: true, exists: false };
 
   if (stableStringify(existing.tokens) !== stableStringify(tokens)) {
