@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { DownloadIcon, HeartIcon } from "@/components/icons";
+import { notifyAuthChanged } from "@/components/SiteNav";
 import { adminFetch } from "@/lib/admin-client";
 
 type ThemeRow = {
@@ -88,6 +89,7 @@ export default function AdminPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
+      notifyAuthChanged();
       router.replace("/");
       router.refresh();
     } finally {

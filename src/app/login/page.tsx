@@ -12,6 +12,7 @@ import {
   primaryButtonClass,
   secondaryLinkClass,
 } from "@/components/auth/AuthCard";
+import { notifyAuthChanged } from "@/components/SiteNav";
 import { safeNextPath } from "@/lib/auth/email";
 
 function LoginForm() {
@@ -59,6 +60,7 @@ function LoginForm() {
         return;
       }
 
+      notifyAuthChanged();
       router.replace(next);
       router.refresh();
     } catch (err) {

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { notifyAuthChanged } from "@/components/SiteNav";
 import type { PublicUser } from "@/lib/auth/session";
 import {
   ErrorBox,
@@ -93,6 +94,7 @@ export function AccountClient({
       }
 
       setNameNotice("名字已更新");
+      notifyAuthChanged();
       router.refresh();
     } catch (err) {
       setNameError(err instanceof Error ? err.message : String(err));
@@ -137,6 +139,7 @@ export function AccountClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
+      notifyAuthChanged();
       router.replace("/");
       router.refresh();
     } finally {

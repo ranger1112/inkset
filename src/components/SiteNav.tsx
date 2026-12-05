@@ -11,40 +11,54 @@ import type { PublicUser } from "@/lib/auth/session";
  * - 未登录 → 登录图标，跳 /login
  * - 已登录 → 姓名首字头像，跳 /account
  *
- * 画廊、排版、管理都不再出现在导航里：
- * - 画廊 = 品牌 logo（layout.tsx 里）
- * - 排版 = 主题详情页的「使用排版」按钮
- * - 管理 = 直接访问 /admin
+ * 登录态**只在挂载时拉一次**，之后靠 `inkset:auth-changed` 事件更新。
+ * 早期版本把 pathname 放进依赖里，每次路由变化都会重新请求
+ * /api/auth/session，头部图标因此会闪一下——看起来就像整页在刷新。
+ *
+ * 登录 / 退出 / 改资料后，对应页面会 dispatch 这个事件，头部就地
+ * 更新，不需要刷新页面。
  */
+export const AUTH_CHANGED_EVENT = "inkset:auth-changed";
+
 export function SiteNav() {
   const pathname = usePathname();
-  // 登录态在客户端读取，避免在根布局里读 cookie 把全站变成动态渲染
   const [user, setUser] = useState<PublicUser | null>(null);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
 
-    fetch("/api/auth/session")
-      .then((response) => response.json())
-      .then((data: { user: PublicUser | null }) => {
+    async function loadSession() {
+      try {
+        const response = await fetch("/api/auth/session", {
+          credentials: "same-origin",
+        });
+        const data = (await response.json()) as { user: PublicUser | null };
         if (!cancelled) {
           setUser(data.user ?? null);
           setLoaded(true);
         }
-      })
-      .catch(() => {
+      } catch {
         if (!cancelled) {
           setUser(null);
           setLoaded(true);
         }
-      });
+      }
+    }
+
+    loadSession();
+
+    // 其它页面改登录态时广播这个事件，这里只重新拉一次会话
+    const onChange = () => loadSession();
+    window.addEventListener(AUTH_CHANGED_EVENT, onChange);
 
     return () => {
       cancelled = true;
+      window.removeEventListener(AUTH_CHANGED_EVENT, onChange);
     };
-  }, [pathname]);
+  }, []);
 
+  // 账号相关页面高亮，但不再影响是否需要重新拉会话
   const isAccountArea =
     pathname === "/account" || pathname === "/login" || pathname === "/register";
 
@@ -61,7 +75,12 @@ export function SiteNav() {
 
   if (!user) {
     return (
-      <Link href="/login" aria-label="登录" className={`${baseClass} ${stateClass}`}>
+      <Link
+        href="/login"
+        aria-label="登录"
+        title="登录"
+        className={`${baseClass} ${stateClass}`}
+      >
         <UserIcon className="h-5 w-5" />
       </Link>
     );
@@ -79,14 +98,16 @@ export function SiteNav() {
       {user.avatar ? (
         // 头像上传还没做，先把分支留好
         // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={user.avatar}
-          alt=""
-          className="h-full w-full object-cover"
-        />
+        <img src={user.avatar} alt="" className="h-full w-full object-cover" />
       ) : (
         <span className="display text-base font-bold leading-none">{initial}</span>
       )}
     </Link>
   );
+}
+
+/** 登录态变化时调用，头部图标就地更新，无需刷新页面 */
+export function notifyAuthChanged() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(AUTH_CHANGED_EVENT));
 }
