@@ -11,7 +11,9 @@
 
 - 画廊：搜索、标签筛选、按最新 / 下载 / 收藏排序、分页
 - 主题详情：390px 手机宽度预览 + JSON 下载
-- **在线排版 Studio**：写 Markdown、选主题、实时预览、一键复制富文本粘进公众号后台
+- **主题排版工作台**：从任意主题进入，左写 Markdown、右实时预览，还能微调字体 / 字号 / 行高 / 颜色
+- **风格保存**：微调结果存成自己的私有风格，随时继续编辑；想公开再投稿
+- **投稿与审核**：创作者提交 → 管理员在审核队列通过或驳回（必填理由）
 - **文章风格抽取**：粘贴公众号文章链接，解析内联样式归纳成可编辑 tokens
 - 账号体系：注册 / 邮箱验证 / 登录 / 找回密码 / 个人资料；收藏支持匿名→登录自动合并
 - 管理后台：管理员角色登录，可视化编辑器 / JSON 模式 / 文章导入 / 发布下架
@@ -38,9 +40,13 @@ npm run dev
 
 生产模式：`npm run build && npm start`。
 
-## Studio 与风格抽取
+## 排版、微调与投稿
 
-`/studio`：选主题 → 写 Markdown → 实时预览 → 「复制到公众号」，去公众号后台直接粘贴。复制走剪贴板 `text/html`，内联样式一起带走；不支持 `ClipboardItem` 的浏览器退回 `execCommand("copy")`。图片需要先在微信上传，本工具不改图片地址。
+`/typeset/[slug]`（从主题详情页的「使用排版」进入）：左边写 Markdown，右边 390px 实时预览，最右是主题细节面板。面板里能调正文的字体 / 字号 / 行高 / 颜色、h2 的字号字重、段落间距、链接与引用配色。**所有输入都要过协议白名单**——字体只有 4 个预置栈，颜色只接受结构化写法，不存在任意 CSS 的口子。
+
+调好的风格可以存成「我的风格」（`UserVariant`），在 `/account` 里继续编辑或删除。未登录也能排版和微调，结果暂存在本机；保存时才要求登录。
+
+「我的风格」里点投稿会创建一个 `ownerType = community` 的主题，进 `/workspace` 工作台。提交审核后状态变 `pending`，内容锁定；管理员在 `/admin/review` 审核队列里通过（变 `published` 并写入版本记录）或驳回（`rejected` + 必填理由，创作者在工作台能看到）。待审状态可以撤回成草稿。
 
 `/admin/import`：粘贴 `mp.weixin.qq.com` 链接 → 服务端抓正文、解析 `<style>` 与行内样式 → 归纳 tokens → 先存草稿。抽取优先级：行内 `style` > `<style>` 规则 > 同类元素多数票 > 默认值。只认 `mp.weixin.qq.com`，不跟随跨域跳转，响应上限 8MB、超时 20 秒。
 
@@ -131,10 +137,11 @@ POST /api/admin/validate            只校验不保存
 
 ```text
 src/lib/    theme-schema（协议）· render（Markdown→内联 HTML）· theme-extract（样式抽取）
-            wechat-article（抓取，SSRF 防护）· clipboard · theme-queries · rate-limit · admin
-src/app/    page.tsx 画廊 · themes/[slug] · studio · admin（编辑器 / import）· api
-scripts/    check-*.ts 协议与安全回归（失败退出码 1）· e2e-admin.ts 端到端 · screenshot-admin.mjs
-prisma/     schema.prisma（User / Theme / ThemeVersion）· seed.ts
+            wechat-article（抓取，SSRF 防护）· auth/* · favorites · variants · workspace
+src/app/    page.tsx 画廊 · themes/[slug] · typeset/[slug] 排版 · workspace 投稿
+            account · admin（编辑器 / review / import）· api
+scripts/    check-*.ts 协议与安全回归 · e2e-{admin,auth,variants,workspace}.ts 端到端 · screenshot-admin.mjs
+prisma/     schema.prisma（User / Session / AuthToken / Theme / ThemeVersion / Favorite / UserVariant）· seed.ts
 docs/       theme-protocol.md（完整协议：18 组 tokens 字段表）· *.png 截图
 ```
 
@@ -152,9 +159,9 @@ docs/       theme-protocol.md（完整协议：18 组 tokens 字段表）· *.pn
 
 ## 路线图
 
-P0 官方画廊 + 管理编辑器（当前）→ P1 账号 / 投稿 / 审核 → P2 收藏 / 创作者主页 → P3 付费字段 → P4 多平台 renderer（小红书 / 知乎 / 百家号）。
+P0 官方画廊 + 管理编辑器 ✅ → P1 账号 / 排版工作台 / 投稿审核 ✅ → P2 收藏 / 创作者主页 → P3 付费字段 → P4 多平台 renderer（小红书 / 知乎 / 百家号）。
 
-更多截图见 [docs/](docs/)：主题详情、暗色主题、Studio、文章导入、移动端、登录与账号页、管理后台。
+更多截图见 [docs/](docs/)：主题详情、暗色主题、文章导入、移动端、登录与账号页、管理后台。
 
 ## 参与
 
