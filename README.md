@@ -269,3 +269,9 @@ POST   /api/admin/validate              只校验不保存
 | 管理后台 | 可视化编辑器 |
 |---|---|
 | ![](docs/admin.png) | ![](docs/editor.png) |
+
+移动端：
+
+| 画廊（手机） |
+|---|
+| ![](docs/gallery-mobile.png) |

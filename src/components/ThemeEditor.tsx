@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { CheckIcon } from "@/components/icons";
 import { adminFetch, getAdminToken } from "@/lib/admin-client";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
 import { seedThemes } from "@/lib/themes";
@@ -347,35 +348,61 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-4xl px-5 py-20 text-sm text-muted">
-        加载主题中…
+      <div className="mx-auto w-full max-w-7xl px-5 py-10">
+        <div className="skeleton h-5 w-24 rounded bg-line/60" />
+        <div className="skeleton mt-4 h-9 w-64 rounded bg-line/60" />
+        <div className="mt-8 grid gap-6 lg:grid-cols-[420px_minmax(0,1fr)]">
+          <div className="space-y-5">
+            {[0, 1, 2].map((index) => (
+              <div
+                key={index}
+                className="skeleton h-52 rounded-card border border-line bg-card/60"
+              />
+            ))}
+          </div>
+          <div className="skeleton h-[560px] rounded-frame border border-line bg-card/60" />
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-5 py-8">
+    <div className="mx-auto w-full max-w-7xl px-5 pb-16 pt-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <Link
             href="/admin"
-            className="text-xs text-muted transition hover:text-accent"
+            className="text-xs text-ink-soft transition hover:text-accent"
           >
             ← 返回管理
           </Link>
-          <h1 className="mt-1 text-2xl font-bold">
+          <h1 className="mt-1 text-2xl font-bold tracking-tight">
             {mode === "create" ? "新建主题" : `编辑：${meta.name}`}
           </h1>
-          <p className="mt-1 text-xs text-muted">
-            当前状态：{status === "published" ? "已发布" : "草稿"} · 修改右侧控件会实时预览
-          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-medium ${
+                status === "published"
+                  ? "bg-[#e3f1ea] text-[#23624f]"
+                  : "bg-[#f4ecdc] text-[#8a6423]"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  status === "published" ? "bg-[#3f8f6f]" : "bg-[#c29346]"
+                }`}
+              />
+              {status === "published" ? "已发布" : "草稿"}
+            </span>
+            <span className="text-muted">改动会实时预览 · 保存后生效</span>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => save("draft")}
             disabled={busy}
-            className="rounded-xl border border-line bg-card px-4 py-2 text-sm transition hover:border-accent hover:text-accent disabled:opacity-50"
+            className="rounded-xl border border-line bg-card px-4 py-2 text-sm text-ink-soft shadow-soft transition hover:border-accent hover:text-accent disabled:opacity-50"
           >
             保存草稿
           </button>
@@ -383,7 +410,7 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
             type="button"
             onClick={() => save("published")}
             disabled={busy}
-            className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-[#28605a] disabled:opacity-50"
+            className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white shadow-soft transition hover:bg-accent-strong disabled:opacity-50"
           >
             {busy ? "保存中…" : "发布"}
           </button>
@@ -392,7 +419,7 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
               type="button"
               onClick={unpublish}
               disabled={busy}
-              className="rounded-xl border border-line px-4 py-2 text-sm text-muted transition hover:border-red-300 hover:text-red-600 disabled:opacity-50"
+              className="rounded-xl border border-line bg-card px-4 py-2 text-sm text-ink-soft shadow-soft transition hover:border-red-300 hover:text-red-600 disabled:opacity-50"
             >
               下架
             </button>
@@ -400,7 +427,7 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
           <button
             type="button"
             onClick={syncJson}
-            className="rounded-xl border border-line px-4 py-2 text-sm text-muted transition hover:border-accent hover:text-accent"
+            className="rounded-xl border border-line bg-card px-4 py-2 text-sm text-ink-soft shadow-soft transition hover:border-accent hover:text-accent"
           >
             JSON 模式
           </button>
@@ -408,17 +435,24 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
       </div>
 
       {error ? (
-        <pre className="mt-5 max-h-56 overflow-auto rounded-xl bg-red-50 p-4 text-xs leading-6 text-red-700">
+        <pre
+          role="alert"
+          className="mt-5 max-h-56 overflow-auto rounded-xl border border-red-200 bg-red-50 p-4 text-xs leading-6 text-red-700"
+        >
           {error}
         </pre>
       ) : null}
       {previewError ? (
-        <pre className="mt-3 max-h-40 overflow-auto rounded-xl bg-[#fff6ea] p-4 text-xs leading-6 text-[#8a6423]">
+        <pre className="mt-3 max-h-40 overflow-auto rounded-xl border border-[#e7c9a8] bg-[#fff6ea] p-4 text-xs leading-6 text-[#8a6423]">
           {previewError}
         </pre>
       ) : null}
       {notice ? (
-        <p className="mt-3 rounded-xl bg-[#e3f1ea] px-4 py-2 text-sm text-[#23624f]">
+        <p
+          role="status"
+          className="mt-3 inline-flex items-center gap-2 rounded-xl border border-[#bcded0] bg-[#e8f4ee] px-4 py-2 text-sm text-[#23624f]"
+        >
+          <CheckIcon className="h-4 w-4" />
           {notice}
         </p>
       ) : null}
@@ -709,12 +743,18 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
           </Section>
         </div>
 
-        <div className="h-fit lg:sticky lg:top-20">
-          <div className="rounded-3xl border border-line bg-[#e9e5dd] p-6">
+        <div className="h-fit lg:sticky lg:top-24">
+          <div className="rounded-frame border border-line bg-[#e9e4d9] p-5 shadow-soft sm:p-6">
+            <div className="mb-4 flex items-center justify-between px-1">
+              <p className="text-xs font-medium uppercase tracking-[0.22em] text-ink-soft">
+                Live Preview
+              </p>
+              <p className="text-xs text-muted">390px</p>
+            </div>
             <ThemePreview html={html} />
           </div>
           <p className="mt-3 text-center text-xs text-muted">
-            预览宽度 390px · 模拟手机阅读
+            模拟手机阅读宽度 · 不会保存预览内容
           </p>
         </div>
       </div>
@@ -724,8 +764,11 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-2xl border border-line bg-card p-5 shadow-sm">
-      <h2 className="mb-4 text-sm font-semibold">{title}</h2>
+    <section className="rounded-card border border-line bg-card p-5 shadow-soft">
+      <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold">
+        <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+        {title}
+      </h2>
       <div className="space-y-4">{children}</div>
     </section>
   );
@@ -743,8 +786,8 @@ function Field({
   return (
     <label className="block">
       <div className="mb-1.5 flex items-baseline justify-between gap-2">
-        <span className="text-xs text-muted">{label}</span>
-        {hint ? <span className="text-[10px] text-muted/70">{hint}</span> : null}
+        <span className="text-xs font-medium text-ink-soft">{label}</span>
+        {hint ? <span className="text-[10px] text-muted/80">{hint}</span> : null}
       </div>
       {children}
     </label>
@@ -767,7 +810,7 @@ function TextInput({
       value={value}
       onChange={(event) => onChange(event.target.value)}
       placeholder={placeholder}
-      className={`h-10 w-full min-w-0 rounded-xl border border-line bg-background px-3 text-sm outline-none transition focus:border-accent ${
+      className={`h-10 w-full min-w-0 rounded-xl border border-line bg-background px-3 text-sm outline-none transition focus:border-accent focus:ring-4 focus:ring-accent/10 ${
         mono ? "font-mono text-xs" : ""
       }`}
     />
@@ -787,7 +830,7 @@ function SelectInput({
     <select
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      className="h-10 w-full rounded-xl border border-line bg-background px-3 text-sm outline-none transition focus:border-accent"
+      className="h-10 w-full rounded-xl border border-line bg-background px-3 text-sm outline-none transition focus:border-accent focus:ring-4 focus:ring-accent/10"
     >
       {options.map((option) => (
         <option key={option.value} value={option.value}>
@@ -812,16 +855,23 @@ function ColorInput({
     <label className="block">
       {label ? <span className="mb-1.5 block text-xs text-muted">{label}</span> : null}
       <div className="flex items-center gap-2">
-        <input
-          type="color"
-          value={hex}
-          onChange={(event) => onChange(event.target.value)}
-          className="h-10 w-11 shrink-0 cursor-pointer rounded-lg border border-line bg-background p-1"
-        />
+        <label
+          className="relative grid h-10 w-10 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-xl border border-line shadow-soft transition hover:border-accent"
+          style={{ background: hex }}
+          title={label ? `${label} 取色器` : "取色器"}
+        >
+          <input
+            type="color"
+            value={hex}
+            onChange={(event) => onChange(event.target.value)}
+            aria-label={label ? `${label} 取色器` : "取色器"}
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          />
+        </label>
         <input
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-background px-3 font-mono text-xs outline-none transition focus:border-accent"
+          className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-background px-3 font-mono text-xs outline-none transition focus:border-accent focus:ring-4 focus:ring-accent/10"
         />
       </div>
     </label>
@@ -850,8 +900,10 @@ function RangeInput({
   return (
     <label className="block">
       <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
-        <span className="text-muted">{label}</span>
-        <span className="font-mono text-[11px]">{value}</span>
+        <span className="font-medium text-ink-soft">{label}</span>
+        <span className="rounded-md bg-[#f3efe6] px-1.5 py-0.5 font-mono text-[11px] text-ink-soft">
+          {value}
+        </span>
       </div>
       <input
         type="range"
@@ -860,7 +912,7 @@ function RangeInput({
         step={step}
         value={safe}
         onChange={(event) => onChange(`${event.target.value}${suffix}`)}
-        className="w-full accent-[#2f6f68]"
+        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-line accent-accent"
       />
     </label>
   );

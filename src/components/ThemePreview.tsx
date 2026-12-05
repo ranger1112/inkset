@@ -1,6 +1,6 @@
 export function ThemePreview({ html }: { html: string }) {
   return (
-    <div className="mx-auto w-full max-w-[390px] overflow-hidden rounded-2xl bg-white shadow-[0_18px_50px_rgba(35,32,28,0.16)]">
+    <div className="mx-auto w-full max-w-[390px] overflow-hidden rounded-[1.75rem] bg-white shadow-phone ring-1 ring-black/5">
       <div dangerouslySetInnerHTML={{ __html: html }} />
     </div>
   );

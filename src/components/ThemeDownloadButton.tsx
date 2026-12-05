@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { DownloadIcon } from "@/components/icons";
 
 export function ThemeDownloadButton({ slug }: { slug: string }) {
   const [busy, setBusy] = useState(false);
@@ -39,8 +40,9 @@ export function ThemeDownloadButton({ slug }: { slug: string }) {
         type="button"
         onClick={download}
         disabled={busy}
-        className="h-11 w-full rounded-xl bg-accent text-sm font-medium text-white transition hover:bg-[#28605a] disabled:opacity-60"
+        className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent text-sm font-semibold text-white shadow-soft transition hover:bg-accent-strong disabled:opacity-60"
       >
+        <DownloadIcon className="h-4 w-4" />
         {busy ? "下载中…" : "下载主题 JSON"}
       </button>
       {error ? <p className="mt-2 text-xs text-red-600">{error}</p> : null}

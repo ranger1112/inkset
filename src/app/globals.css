@@ -1,53 +1,124 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f7f5f0;
-  --foreground: #23201c;
+  --background: #f6f3ec;
+  --foreground: #221f1a;
   --accent: #2f6f68;
-  --line: #e6e1d8;
-  --muted: #8b857c;
-  --card: #ffffff;
+  --accent-strong: #245a54;
+  --accent-soft: #e4efec;
+  --line: #e6e0d4;
+  --line-strong: #d3cab9;
+  --muted: #8a8479;
+  --ink-soft: #6a6359;
+  --card: #fffdf9;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
   --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-muted: var(--muted);
+  --color-ink-soft: var(--ink-soft);
   --color-card: var(--card);
+
   --font-sans: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+
+  --radius-card: 1.25rem;
+  --radius-frame: 1.75rem;
+
+  --shadow-soft:
+    0 1px 2px rgba(34, 31, 26, 0.05), 0 10px 30px -18px rgba(34, 31, 26, 0.16);
+  --shadow-lift:
+    0 2px 6px rgba(34, 31, 26, 0.06), 0 22px 48px -20px rgba(34, 31, 26, 0.24);
+  --shadow-phone: 0 30px 70px -28px rgba(34, 31, 26, 0.32);
 }
 
-* {
-  box-sizing: border-box;
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  html,
+  body {
+    min-height: 100%;
+  }
+
+  body {
+    background-color: var(--background);
+    background-image:
+      radial-gradient(
+        1100px 520px at 50% -180px,
+        rgba(255, 253, 248, 0.85),
+        transparent 70%
+      ),
+      radial-gradient(rgba(34, 31, 26, 0.04) 1px, transparent 1.1px);
+    background-size: auto, 26px 26px;
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 放进 base 层，避免覆盖 Tailwind 的 text-* 工具类 */
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  ::selection {
+    background: #cfe6e2;
+  }
+
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 
-html,
-body {
-  min-height: 100%;
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--line) 25%,
+    #f1ece1 50%,
+    var(--line) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-loading 1.5s ease-in-out infinite;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
+@keyframes skeleton-loading {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
-}
-
-::selection {
-  background: #cfe6e2;
-}
-
-input,
-textarea,
-select,
-button {
-  font: inherit;
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
