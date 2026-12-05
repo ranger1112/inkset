@@ -8,6 +8,7 @@ import {
   normalizeSpacing,
 } from "../src/lib/theme-extract";
 import { themeInputSchema } from "../src/lib/theme-schema";
+import { stableStringify } from "../src/lib/theme-versioning";
 
 let failures = 0;
 function check(name: string, ok: boolean) {
@@ -153,6 +154,20 @@ check("恶意颜色被丢弃", evilTokens.page.color !== "url(javascript:alert(1
 check("恶意表达式被丢弃", evilTokens.paragraph.color !== "expression(alert(1))");
 const evilParsed = themeInputSchema.safeParse({ ...candidate, tokens: evilTokens });
 check("含恶意样式的抽取结果仍可通过校验（已净化）", evilParsed.success);
+
+// —— 版本比较的稳定序列化 ——
+// 键顺序不同不应被判定为「内容变化」
+const a = { page: { color: "#333", background: "#fff" }, tags: ["x", "y"] };
+const b = { tags: ["x", "y"], page: { background: "#fff", color: "#333" } };
+check("stableStringify：键序无关", stableStringify(a) === stableStringify(b));
+check(
+  "stableStringify：值变化能识别",
+  stableStringify(a) !== stableStringify({ ...a, tags: ["x"] }),
+);
+check(
+  "stableStringify：嵌套数组顺序敏感",
+  stableStringify({ list: [1, 2] }) !== stableStringify({ list: [2, 1] }),
+);
 
 if (failures > 0) {
   console.error(`${failures} 项失败`);

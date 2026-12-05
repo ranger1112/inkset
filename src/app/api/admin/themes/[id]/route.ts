@@ -4,6 +4,7 @@ import { adminGuard } from "@/lib/admin";
 import { MAX_THEME_JSON_BYTES, readJsonObjectBody } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { formatZodError, themeInputSchema } from "@/lib/theme-schema";
+import { checkVersionConflict, recordThemeVersion } from "@/lib/theme-versioning";
 
 export const dynamic = "force-dynamic";
 
@@ -74,18 +75,26 @@ export async function PUT(
     });
 
     if (status === "published") {
-      await prisma.themeVersion.upsert({
-        where: {
-          themeId_version: { themeId: updated.id, version: updated.version },
-        },
-        update: { tokens: updated.tokens as Prisma.InputJsonValue },
-        create: {
-          themeId: updated.id,
-          version: updated.version,
-          tokens: updated.tokens as Prisma.InputJsonValue,
-          changelog: "Published from admin",
-        },
-      });
+      // 同版本内容变化时拒绝，避免静默覆盖历史；内容一致则幂等跳过
+      const check = await checkVersionConflict(
+        updated.id,
+        updated.version,
+        updated.tokens,
+      );
+      if (!check.ok) {
+        return NextResponse.json(
+          { error: check.error, currentVersion: updated.version },
+          { status: 409 },
+        );
+      }
+      if (!check.exists) {
+        await recordThemeVersion(
+          updated.id,
+          updated.version,
+          updated.tokens,
+          "Published from admin",
+        );
+      }
     }
 
     return NextResponse.json({ theme: updated });

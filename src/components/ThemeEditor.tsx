@@ -29,6 +29,8 @@ type Meta = {
   license: string;
   version: string;
   category: string;
+  price: string;
+  currency: string;
 };
 type ThemeRecord = {
   id: string;
@@ -40,6 +42,8 @@ type ThemeRecord = {
   version: string;
   category: string | null;
   tags: string[];
+  price?: number;
+  currency?: string;
   tokens: ThemeTokens;
 };
 
@@ -51,6 +55,8 @@ const INITIAL_META: Meta = {
   license: "MIT",
   version: "1.0.0",
   category: "minimal",
+  price: "0",
+  currency: "CNY",
 };
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -120,6 +126,8 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
       .map((tag) => tag.trim())
       .filter(Boolean)
       .slice(0, 5);
+    // 价格以「分」为单位存储；输入非法时回落 0，避免把 NaN 发给服务端
+    const parsedPrice = Number.parseInt(meta.price.trim(), 10);
     return {
       schemaVersion: 1,
       slug: meta.slug.trim(),
@@ -130,8 +138,8 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
       tags,
       license: meta.license,
       version: meta.version.trim(),
-      price: 0,
-      currency: "CNY",
+      price: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : 0,
+      currency: meta.currency === "USD" ? "USD" : "CNY",
       tokens,
     };
   }, [meta, tokens]);
@@ -163,6 +171,8 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
           license: theme.license,
           version: theme.version,
           category: theme.category ?? "other",
+          price: String(theme.price ?? 0),
+          currency: theme.currency ?? "CNY",
         });
         setTokens(theme.tokens);
         setStatus(theme.status === "published" ? "published" : "draft");
@@ -336,6 +346,8 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
         license: parsed.license,
         version: parsed.version,
         category: parsed.category ?? "other",
+        price: String(parsed.price ?? 0),
+        currency: parsed.currency ?? "CNY",
       });
       setTokens(parsed.tokens);
       setNotice("JSON 已应用");
@@ -529,6 +541,24 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
                     label: CATEGORY_LABELS[value] ?? value,
                   }))}
                 />
+              </Field>
+              <Field label="价格（分）" hint="0 = 免费">
+                <div className="flex gap-2">
+                  <TextInput
+                    value={meta.price}
+                    onChange={(value) => updateMeta("price", value)}
+                    placeholder="0"
+                    mono
+                  />
+                  <SelectInput
+                    value={meta.currency}
+                    onChange={(value) => updateMeta("currency", value)}
+                    options={[
+                      { value: "CNY", label: "CNY" },
+                      { value: "USD", label: "USD" },
+                    ]}
+                  />
+                </div>
               </Field>
             </div>
           </Section>
