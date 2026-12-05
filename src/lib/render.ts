@@ -1,0 +1,219 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { marked } from "marked";
+import type { ThemeTokens } from "./theme-schema";
+
+export type RenderMode = "wechat" | "blog";
+
+const escapeHtml = (value: unknown = "") =>
+  String(value).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  }[ch] as string));
+
+const kebab = (key: string) => key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+
+// 属性值里出现引号会从 style="..." 逃逸，转义成实体；分号和反斜杠会破坏声明结构，直接丢弃
+const escapeStyleValue = (value: string) =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+export function css(obj: Record<string, unknown> = {}) {
+  return Object.entries(obj)
+    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+    .filter(([, value]) => !/[;\\]/.test(String(value)))
+    .map(([key, value]) => `${kebab(key)}:${escapeStyleValue(String(value))}`)
+    .join(";");
+}
+
+const alignStyle = (align?: string) => (align ? `text-align:${align};` : "");
+
+export function renderMarkdown(
+  markdown: string,
+  tokens: ThemeTokens,
+  options: { mode?: RenderMode; breaks?: boolean } = {},
+) {
+  const mode = options.mode ?? "wechat";
+  const renderer = new marked.Renderer();
+  const page = tokens.page;
+  const headings = tokens.headings;
+  const paragraph = tokens.paragraph;
+  const link = tokens.link;
+  const linkUrl = tokens.linkUrl;
+  const strong = tokens.strong;
+  const em = tokens.em;
+  const del = tokens.del;
+  const inlineCode = tokens.inlineCode;
+  const codeBlock = tokens.codeBlock;
+  const codeLang = tokens.codeLang;
+  const blockquote = tokens.blockquote;
+  const list = tokens.list;
+  const listItem = tokens.listItem;
+  const table = tokens.table;
+  const hr = tokens.hr;
+  const image = tokens.image;
+  const checkbox = tokens.checkbox;
+
+  renderer.space = () => "";
+
+  renderer.heading = function ({ tokens: inline, depth }: any) {
+    const tag = `h${depth}` as keyof typeof headings;
+    const style = css(headings[tag] ?? headings.h3);
+    return `<${tag} style="${style}">${this.parser.parseInline(inline)}</${tag}>\n`;
+  };
+
+  renderer.paragraph = function ({ tokens: inline }: any) {
+    return `<p style="${css(paragraph)}">${this.parser.parseInline(inline)}</p>\n`;
+  };
+
+  renderer.code = function ({ text, lang, escaped }: any) {
+    const body = escaped ? text : escapeHtml(text);
+    const label = lang ? `<section style="${css(codeLang)}">${escapeHtml(lang)}</section>` : "";
+    const wrap = css({
+      background: codeBlock.background,
+      borderRadius: codeBlock.borderRadius,
+      padding: codeBlock.padding,
+      margin: "20px 0",
+    });
+    const pre = css({
+      margin: "0",
+      whiteSpace: "pre-wrap",
+      wordBreak: "break-word",
+      overflowWrap: "anywhere",
+      fontFamily: codeBlock.fontFamily,
+      fontSize: codeBlock.fontSize,
+      lineHeight: codeBlock.lineHeight,
+      color: codeBlock.color,
+      background: "transparent",
+    });
+    return `<section style="${wrap}">${label}<pre style="${pre}"><code style="font-family:inherit;background:transparent;color:inherit;font-size:inherit;padding:0;border-radius:0;">${body}</code></pre></section>\n`;
+  };
+
+  renderer.blockquote = function ({ tokens: inner }: any) {
+    const pStyle = css(paragraph);
+    const pStyleCompact = css({ ...paragraph, margin: "0 0 8px" });
+    let body = this.parser.parse(inner);
+    if (pStyle) body = body.split(`style="${pStyle}"`).join(`style="${pStyleCompact}"`);
+    return `<blockquote style="${css(blockquote)}">${body}</blockquote>\n`;
+  };
+
+  renderer.list = function ({ ordered, start, items }: any) {
+    const tag = ordered ? "ol" : "ul";
+    const startAttr = ordered && start !== 1 ? ` start="${start}"` : "";
+    return `<${tag}${startAttr} style="${css(list)}">${items
+      .map((item: any) => this.listitem(item))
+      .join("")}</${tag}>\n`;
+  };
+
+  renderer.listitem = function (item: any) {
+    return `<li style="${css(listItem)}">${this.parser.parse(item.tokens)}</li>\n`;
+  };
+
+  renderer.checkbox = function ({ checked }: any) {
+    return `<span style="${css(checkbox)}">${checked ? "☑" : "☐"}</span> `;
+  };
+
+  renderer.table = function ({ header, rows }: any) {
+    const border = `1px solid ${table.borderColor}`;
+    const cell = css({
+      border,
+      padding: table.cellPadding,
+      fontSize: table.fontSize,
+      color: table.color,
+      verticalAlign: "top",
+      wordBreak: "break-word",
+    });
+    const head = css({
+      border,
+      padding: table.cellPadding,
+      fontSize: table.fontSize,
+      color: table.color,
+      background: table.headerBackground,
+      fontWeight: "700",
+      verticalAlign: "top",
+      wordBreak: "break-word",
+    });
+    const thead = `<thead><tr>${header
+      .map(
+        (cellToken: any) =>
+          `<th style="${head};${alignStyle(cellToken.align)}">${this.parser.parseInline(cellToken.tokens)}</th>`,
+      )
+      .join("")}</tr></thead>`;
+    const tbody = rows.length
+      ? `<tbody>${rows
+          .map(
+            (row: any[]) =>
+              `<tr>${row
+                .map(
+                  (cellToken: any) =>
+                    `<td style="${cell};${alignStyle(cellToken.align)}">${this.parser.parseInline(cellToken.tokens)}</td>`,
+                )
+                .join("")}</tr>`,
+          )
+          .join("")}</tbody>`
+      : "";
+    return `<section style="margin:20px 0;overflow-x:auto;"><table style="border-collapse:collapse;width:100%;font-size:${table.fontSize};">${thead}${tbody}</table></section>\n`;
+  };
+
+  renderer.hr = () => `<hr style="${css(hr)}">\n`;
+
+  renderer.strong = function ({ tokens: inner }: any) {
+    return `<strong style="${css(strong)}">${this.parser.parseInline(inner)}</strong>`;
+  };
+
+  renderer.em = function ({ tokens: inner }: any) {
+    return `<em style="${css(em)}">${this.parser.parseInline(inner)}</em>`;
+  };
+
+  renderer.del = function ({ tokens: inner }: any) {
+    return `<del style="${css(del)}">${this.parser.parseInline(inner)}</del>`;
+  };
+
+  renderer.codespan = function ({ text }: any) {
+    return `<code style="${css(inlineCode)}">${escapeHtml(text)}</code>`;
+  };
+
+  renderer.br = () => "<br>";
+
+  renderer.link = function ({ href, title, text, tokens: inner, autolink }: any) {
+    const content = autolink ? escapeHtml(text) : this.parser.parseInline(inner);
+    const hrefText = escapeHtml(href);
+    if (mode === "wechat") {
+      if (!href || href.startsWith("#")) return `<span style="${css(link)}">${content}</span>`;
+      if (autolink || text === href) return `<span style="${css(link)}">${hrefText}</span>`;
+      return `<span style="${css(link)}">${content}</span><span style="${css(linkUrl)}"> (${hrefText})</span>`;
+    }
+    const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
+    return `<a href="${hrefText}"${titleAttr} style="${css(link)}">${content}</a>`;
+  };
+
+  renderer.image = function ({ href, title, text }: any) {
+    const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
+    return `<img src="${escapeHtml(href)}" alt="${escapeHtml(text || "")}"${titleAttr} style="${css(image)}">`;
+  };
+
+  // 平台不允许 Markdown 里的原始 HTML 执行，直接转义成文本
+  renderer.html = function ({ text }: any) {
+    return escapeHtml(text);
+  };
+
+  const body = marked.parse(String(markdown || ""), {
+    gfm: true,
+    breaks: options.breaks !== false,
+    renderer,
+  });
+
+  const pageStyle = css({
+    ...page,
+    boxSizing: "border-box",
+    wordBreak: "break-word",
+    overflowWrap: "anywhere",
+  });
+
+  return `<section style="${pageStyle}">${body}</section>`;
+}

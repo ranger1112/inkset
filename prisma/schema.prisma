@@ -1,0 +1,61 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String?  @unique
+  name      String
+  avatar    String?
+  role      String   @default("user") // user | creator | admin
+  createdAt DateTime @default(now())
+  themes    Theme[]
+}
+
+model Theme {
+  id            String   @id @default(cuid())
+  slug          String   @unique
+  name          String
+  description   String
+  ownerId       String
+  owner         User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  ownerType     String   @default("official") // official | community
+  status        String   @default("draft") // draft | pending | published | rejected | taken_down
+  platform      String   @default("wechat")
+  category      String?
+  tags          String[]
+  license       String   @default("MIT")
+  price         Int      @default(0)
+  currency      String   @default("CNY")
+  version       String   @default("1.0.0")
+  schemaVersion Int      @default(1)
+  tokens        Json
+  coverUrl      String?
+  featured      Boolean  @default(false)
+  downloads     Int      @default(0)
+  favorites     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  versions      ThemeVersion[]
+
+  @@index([status, createdAt])
+  @@index([downloads])
+  @@index([favorites])
+}
+
+model ThemeVersion {
+  id        String   @id @default(cuid())
+  themeId   String
+  theme     Theme    @relation(fields: [themeId], references: [id], onDelete: Cascade)
+  version   String
+  tokens    Json
+  changelog String?
+  createdAt DateTime @default(now())
+
+  @@unique([themeId, version])
+}
