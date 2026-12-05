@@ -5,7 +5,8 @@ import { usePathname } from "next/navigation";
 
 const LINKS = [
   { href: "/", label: "画廊", index: "01" },
-  { href: "/admin", label: "管理", index: "02" },
+  { href: "/studio", label: "排版", index: "02" },
+  { href: "/admin", label: "管理", index: "03" },
 ];
 
 export function SiteNav() {
@@ -17,7 +18,9 @@ export function SiteNav() {
         const active =
           link.href === "/"
             ? pathname === "/" || pathname.startsWith("/themes")
-            : pathname === link.href || pathname.startsWith(`${link.href}/`);
+            : link.href === "/admin"
+              ? pathname.startsWith("/admin")
+              : pathname === link.href;
         return (
           <Link
             key={link.href}

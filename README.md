@@ -10,6 +10,8 @@ P0 阶段只做 **官方主题 + 画廊 + 管理编辑器**：管理员用 `ADMI
 
 - 画廊：搜索、标签筛选、按最新 / 下载 / 收藏排序、分页（每页 24，上限 100）
 - 主题详情：390px 手机宽度预览、元数据、下载 JSON
+- **在线排版 Studio**：写 Markdown、选主题、实时预览、一键复制富文本粘进公众号后台
+- **文章风格抽取**：粘贴公众号文章链接，解析内联样式并归纳成可编辑的主题 tokens
 - 管理后台：`ADMIN_TOKEN` 登录、主题列表、新建 / 编辑 / 发布 / 下架
 - 可视化编辑器：颜色、字号、行高、标题风格、间距、代码块、引用、表格
 - JSON 高级模式：直接编辑完整主题 JSON，服务端 Zod 校验
@@ -90,6 +92,33 @@ grep ADMIN_TOKEN .env
 npm run build
 npm start
 ```
+
+## 在线排版 Studio
+
+打开 http://localhost:3000/studio：
+
+1. 选一套已发布主题
+2. 左边写 Markdown，右边实时预览（本地草稿自动保存，换设备不同步）
+3. 点「复制到公众号」，到公众号后台编辑器里直接粘贴
+
+复制走的是剪贴板 `text/html`，内联样式会一起带过去；不支持 `ClipboardItem` 的浏览器会退回到 `execCommand("copy")`。图片需要先在微信里上传，本工具不改动图片地址。
+
+## 从文章抽取风格
+
+管理后台 → 「从文章导入」，或访问 `/admin/import`：
+
+1. 粘贴 `mp.weixin.qq.com` 文章链接
+2. 服务端抓取正文，解析 `<style>` 规则与行内样式
+3. 归纳成主题 tokens（配色、字号、行高、间距、边框）
+4. 先保存为草稿，确认后再发布
+
+抽取规则：
+
+- 优先级：行内 `style` > `<style>` 规则 > 同类元素多数票 > 默认值
+- 兼容两种常见排版：真正的 `<p>` 段落，以及「每个文字块一个 `<section>`」
+- 只认 `mp.weixin.qq.com`，禁止跳转到其他域名；响应上限 8MB、抓取超时 20 秒
+- 解析前剥掉 `<script>` 和注释，缩小体积
+- 抽取结果必须通过主题协议校验才会返回
 
 ## 管理后台
 
@@ -195,6 +224,9 @@ wechat-theme-gallery/
 │  └─ lib/
 │     ├─ theme-schema.ts     # Zod 协议 + 白名单
 │     ├─ render.ts           # Markdown -> 内联样式 HTML
+│     ├─ theme-extract.ts    # 从文章 HTML 抽取 tokens
+│     ├─ wechat-article.ts   # 抓取公众号文章（SSRF 防护）
+│     ├─ clipboard.ts        # 富文本剪贴板
 │     ├─ themes.ts           # 种子主题
 │     ├─ theme-query-params.ts # 列表查询参数解析（纯函数）
 │     ├─ rate-limit.ts       # 失败计数 + 锁定（可注入时钟）
@@ -206,6 +238,7 @@ wechat-theme-gallery/
 │  ├─ check-render.ts        # renderer + 安全校验（失败退出码 1）
 │  ├─ check-query-params.ts  # 查询参数与分页逻辑校验（失败退出码 1）
 │  ├─ check-auth.ts          # 常量时间比较与限流校验（失败退出码 1）
+│  ├─ check-import.ts        # 文章样式抽取与归一化校验（失败退出码 1）
 │  ├─ e2e-admin.ts           # 管理 API 端到端测试（E2E_BASE_URL，默认 3000）
 │  └─ screenshot-admin.mjs   # 管理/编辑器截图（同上）
 ├─ docs/                     # 截图
@@ -220,6 +253,10 @@ GET    /api/themes                      已发布主题列表（?q=&tag=&sort=&p
 GET    /api/themes/[slug]               主题详情
 POST   /api/themes/[slug]/download      下载 JSON + 下载计数
 POST   /api/render                      Markdown + tokens -> 内联 HTML
+
+GET    /studio                          在线排版工作台
+GET    /admin/import                    文章风格抽取页
+POST   /api/admin/import-article        解析公众号文章 -> 主题 tokens（需管理员）
 
 GET    /api/admin/verify                校验 ADMIN_TOKEN
 GET    /api/admin/themes                全部主题（含草稿）

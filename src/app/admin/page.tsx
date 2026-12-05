@@ -189,6 +189,12 @@ export default function AdminPage() {
           </div>
           <div className="flex items-center gap-3">
             <Link
+              href="/admin/import"
+              className="border border-line px-5 py-2.5 text-sm text-ink-soft transition hover:border-rule hover:text-foreground"
+            >
+              从文章导入
+            </Link>
+            <Link
               href="/admin/themes/new"
               className="border border-rule bg-foreground px-5 py-2.5 text-sm font-medium text-background transition hover:bg-accent-strong"
             >
