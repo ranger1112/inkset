@@ -150,12 +150,12 @@ export function AccountClient({
         <div className="flex items-center gap-3">
           <span className="eyebrow">Account · 我的账号</span>
           <span className="h-px flex-1 bg-line" />
-          {user.role === "admin" ? (
+          {user.role === "admin" || user.role === "creator" ? (
             <Link
-              href="/admin"
+              href={user.role === "admin" ? "/admin" : "/workspace"}
               className="inline-flex min-h-11 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
-              进入后台
+              {user.role === "admin" ? "进入后台" : "我的投稿"}
             </Link>
           ) : null}
           <button

@@ -72,6 +72,7 @@ model Theme {
   schemaVersion   Int            @default(1)
   tokens          Json
   coverUrl        String?
+  reviewNote      String? // 最近一次审核意见（驳回时必填）
   featured        Boolean        @default(false)
   downloads       Int            @default(0)
   favorites       Int            @default(0)
