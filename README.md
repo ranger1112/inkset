@@ -48,7 +48,8 @@ npm run dev
 
 ```bash
 cp .env.example .env
-# 至少修改：APP_ORIGIN=https://你的域名、ADMIN_PASSWORD、SMTP_URL
+# 至少修改：POSTGRES_PASSWORD、APP_ORIGIN=https://你的域名、ADMIN_PASSWORD、SMTP_URL
+# POSTGRES_PASSWORD 是必填项，缺省时 compose 会直接报错退出（不会静默用弱口令）
 docker compose up -d --build
 docker compose exec app npm run db:seed   # 首次部署：管理员 + 官方主题
 ```

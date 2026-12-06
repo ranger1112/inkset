@@ -5,7 +5,9 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      # 必须显式设置：静默回落到 postgres 会让公网部署带着弱口令跑
+      # 首次初始化数据卷时才生效；已存在的卷请保持与原密码一致
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?必须设置 POSTGRES_PASSWORD（见 .env.example）}
       POSTGRES_DB: wechat_themes
     ports:
       # 只绑定本机，避免把 Postgres 直接暴露到公网
@@ -33,7 +35,7 @@ services:
     environment:
       # 容器内走 compose 网络，不使用 .env 里给宿主机开发用的 localhost:5434；
       # 修改 POSTGRES_PASSWORD 会自动反映到连接串；连外部数据库时用 DOCKER_DATABASE_URL 覆盖
-      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/wechat_themes?schema=public}
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql://postgres:${POSTGRES_PASSWORD:?必须设置 POSTGRES_PASSWORD（见 .env.example）}@db:5432/wechat_themes?schema=public}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@inkset.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
