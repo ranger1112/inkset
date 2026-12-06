@@ -173,6 +173,12 @@ const codeBlock = group({
   padding: "lengthList",
   borderRadius: "lengthList",
   fontFamily: "fontFamily",
+  // 代码块外框：plain = 现在这样；mac = 顶部加一条带三个圆点的标题栏。
+  // 可选，旧主题没有这个字段时按 plain 渲染。
+  frame: ["plain", "mac"],
+  // 语法高亮：默认开启，配色按代码块背景明暗自动选。
+  // 显式写 off 才关闭。
+  highlight: ["on", "off"],
 });
 
 const codeLang = group({

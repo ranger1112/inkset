@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { marked } from "marked";
+import { highlightToInlineHtml, pickPalette } from "./syntax";
 import type { ThemeTokens } from "./theme-schema";
 
 export type RenderMode = "wechat" | "blog";
@@ -147,9 +148,58 @@ export function renderMarkdown(
     return `<p style="${style}">${this.parser.parseInline(inline)}</p>\n`;
   };
 
+  // macOS 窗口的三个交通灯圆点。颜色固定——这个 frame 的语义就是
+  // 「看起来像 Mac 窗口」，换成可配置的颜色反而破坏它。
+  const MAC_DOTS = ["#ff5f57", "#febc2e", "#28c840"];
+
+  /**
+   * Mac 窗口风格标题栏：左侧三个圆点，右侧语言名。
+   *
+   * 圆点用 inline-block + border-radius:50%，语言名用 float:right
+   * 贴到同一条线上；外层 overflow:hidden 用来包住浮动子元素，
+   * 否则标题栏会塌陷成 0 高。
+   */
+  function macTitleBar(lang: string): string {
+    const dots = MAC_DOTS.map(
+      (color) =>
+        `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${color};margin-right:6px;vertical-align:middle;"></span>`,
+    ).join("");
+    const langLabel = lang
+      ? `<section style="${css({
+          float: "right",
+          fontSize: "11px",
+          lineHeight: "14px",
+          letterSpacing: "0.08em",
+          opacity: "0.55",
+          color: codeBlock.color,
+          fontFamily: codeBlock.fontFamily,
+        })}">${lang}</section>`
+      : "";
+    return `<section style="margin:0 0 12px;padding:0 0 10px;border-bottom:1px solid rgba(127,127,127,0.28);line-height:14px;overflow:hidden;">${dots}${langLabel}</section>`;
+  }
+
   renderer.code = function ({ text, lang, escaped }: any) {
-    const body = escaped ? text : escapeHtml(text);
-    const label = lang ? `<section style="${css(codeLang)}">${escapeHtml(lang)}</section>` : "";
+    const raw = String(text ?? "");
+    // 高亮默认开：语言不认识或显式关闭时退回纯文本，绝不让代码消失
+    const highlighted =
+      codeBlock.highlight === "off" || !lang
+        ? null
+        : highlightToInlineHtml(
+            raw,
+            lang,
+            // 代码块背景透明时，真正露出来的是页面背景
+            pickPalette(codeBlock.background, page.background),
+          );
+    const body = highlighted ?? (escaped ? raw : escapeHtml(raw));
+    const langText = lang ? escapeHtml(lang) : "";
+    const isMac = codeBlock.frame === "mac";
+    // Mac 风格把语言名收进标题栏，不再单独占一行；
+    // 普通风格保持原来的行为
+    const label = isMac
+      ? macTitleBar(langText)
+      : langText
+        ? `<section style="${css(codeLang)}">${langText}</section>`
+        : "";
     const wrap = css({
       background: codeBlock.background,
       borderRadius: codeBlock.borderRadius,

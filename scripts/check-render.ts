@@ -209,6 +209,116 @@ check(
   quotePStyle.includes("padding-bottom:0") && quotePStyle.includes("padding-top:0"),
 );
 
+// —— 代码块外框：plain / mac ——
+const CODE_MD = "```js\nconst x = 1;\n```";
+
+// 默认（没有 frame 字段）保持原样：语言名单独一行，没有圆点
+const plainHtml = renderMarkdown(CODE_MD, seedThemes[0].tokens, { mode: "wechat" });
+check("默认外框不渲染交通灯", !plainHtml.includes("#ff5f57"));
+check("默认外框保留语言标签", plainHtml.includes(">js<"));
+
+// frame: "mac" → 三个圆点 + 语言名收进标题栏
+const macTokens = JSON.parse(JSON.stringify(seedThemes[0].tokens));
+macTokens.codeBlock.frame = "mac";
+const macHtml = renderMarkdown(CODE_MD, macTokens, { mode: "wechat" });
+check("mac 外框有红色圆点", macHtml.includes("background:#ff5f57"));
+check("mac 外框有黄色圆点", macHtml.includes("background:#febc2e"));
+check("mac 外框有绿色圆点", macHtml.includes("background:#28c840"));
+check("mac 外框圆点是圆形的", macHtml.includes("border-radius:50%"));
+check("mac 外框语言名仍在", macHtml.includes(">js<"));
+check("mac 外框标题栏包住浮动元素", macHtml.includes("overflow:hidden"));
+// 语言名进入标题栏：带 float:right，而不是原来单独占一行的标签
+const macLangStyle = macHtml.match(/<section style="([^"]*)">js<\/section>/)?.[1] ?? "";
+check("mac 外框语言名右浮在标题栏", macLangStyle.includes("float:right"));
+const plainLangStyle = plainHtml.match(/<section style="([^"]*)">js<\/section>/)?.[1] ?? "";
+check("普通外框语言名不浮动", !plainLangStyle.includes("float:"));
+
+// 无语言时只渲染圆点
+const macNoLang = renderMarkdown("```\nplain text\n```", macTokens, { mode: "wechat" });
+check("mac 外框无语言时仍渲染圆点", macNoLang.includes("#ff5f57"));
+check("mac 外框无语言时没有空标签", !macNoLang.includes(">undefined<"));
+
+// 代码正文不受影响（高亮会把 token 拆进 span，按片段断言）
+check("mac 外框代码正文正常", macHtml.includes("<code") && macHtml.includes("const"));
+
+// 协议校验：合法值通过，非法值拒绝
+const schemaOk = JSON.parse(JSON.stringify(seedThemes[0]));
+schemaOk.tokens.codeBlock.frame = "mac";
+check("协议接受 frame=mac", themeInputSchema.safeParse(schemaOk).success);
+
+const schemaBad = JSON.parse(JSON.stringify(seedThemes[0]));
+schemaBad.tokens.codeBlock.frame = "<script>";
+check("协议拒绝非法 frame", !themeInputSchema.safeParse(schemaBad).success);
+
+const schemaAbsent = JSON.parse(JSON.stringify(seedThemes[0]));
+delete schemaAbsent.tokens.codeBlock.frame;
+check("协议接受缺省 frame", themeInputSchema.safeParse(schemaAbsent).success);
+
+// —— 语法高亮：内联着色 ——
+const JS_MD = "```js\n// 注释\nconst n = 42;\nfunction hi() { return 1; }\n```";
+
+const hlHtml = renderMarkdown(JS_MD, seedThemes[0].tokens, { mode: "wechat" });
+const hlCode = hlHtml.match(/<code[^>]*>([\s\S]*?)<\/code>/)?.[1] ?? "";
+
+check("高亮：有关键字颜色", hlCode.includes('color:#a626a4'));
+check("高亮：有数字颜色", hlCode.includes('color:#986801'));
+check("高亮：注释带斜体", hlCode.includes("font-style:italic"));
+check("高亮：不残留 class 属性", !/class="/.test(hlCode));
+check("高亮：没有空 span", !/<span\s*>/.test(hlCode));
+check("高亮：代码内容完整", hlCode.includes("const"));
+
+// 深色代码底要换成亮色配色
+const darkTheme = seedThemes.find((theme) => theme.category === "dark");
+check("存在深色种子主题", Boolean(darkTheme));
+if (darkTheme) {
+  const darkHtml = renderMarkdown(JS_MD, darkTheme.tokens, { mode: "wechat" });
+  const darkCode = darkHtml.match(/<code[^>]*>([\s\S]*?)<\/code>/)?.[1] ?? "";
+  check("深色主题用亮色关键字", darkCode.includes("color:#c678dd"));
+  check("深色主题不用浅色关键字", !darkCode.includes("color:#a626a4"));
+}
+
+// 显式关闭
+const offTokens = JSON.parse(JSON.stringify(seedThemes[0].tokens));
+offTokens.codeBlock.highlight = "off";
+const offHtml = renderMarkdown(JS_MD, offTokens, { mode: "wechat" });
+const offCode = offHtml.match(/<code[^>]*>([\s\S]*?)<\/code>/)?.[1] ?? "";
+check("关闭高亮后没有颜色", !offCode.includes("color:#a626a4"));
+check("关闭高亮后代码仍在", offCode.includes("const"));
+
+// 不支持的语言退回纯文本，不能把代码吞掉
+const unknownHtml = renderMarkdown("```rust\nfn main() {}\n```", seedThemes[0].tokens, {
+  mode: "wechat",
+});
+check("未知语言仍渲染代码", unknownHtml.includes("fn main()"));
+check("未知语言不着色", !unknownHtml.includes("color:#a626a4"));
+
+// 安全：代码里的 HTML 必须保持转义，不能因为高亮被放出来
+const evilCode = renderMarkdown(
+  "```html\n<script>alert(1)</script>\n```",
+  seedThemes[0].tokens,
+  { mode: "wechat" },
+);
+check("高亮后 <script> 仍被转义", !evilCode.includes("<script>"));
+// 尖括号被 hljs 转义成实体（可能夹在 span 之间，按 `&lt;` 断言）
+check("高亮后尖括号仍是实体", evilCode.includes("&lt;") && !evilCode.includes("<script"));
+
+// 协议校验
+const onSchema = JSON.parse(JSON.stringify(seedThemes[0]));
+onSchema.tokens.codeBlock.highlight = "on";
+check("协议接受 highlight=on", themeInputSchema.safeParse(onSchema).success);
+
+const offSchema = JSON.parse(JSON.stringify(seedThemes[0]));
+offSchema.tokens.codeBlock.highlight = "off";
+check("协议接受 highlight=off", themeInputSchema.safeParse(offSchema).success);
+
+const badSchema = JSON.parse(JSON.stringify(seedThemes[0]));
+badSchema.tokens.codeBlock.highlight = "maybe";
+check("协议拒绝非法 highlight", !themeInputSchema.safeParse(badSchema).success);
+
+const absentSchema = JSON.parse(JSON.stringify(seedThemes[0]));
+delete absentSchema.tokens.codeBlock.highlight;
+check("协议接受缺省 highlight", themeInputSchema.safeParse(absentSchema).success);
+
 if (failures > 0) {
   console.error(`${failures} 项失败`);
   process.exit(1);

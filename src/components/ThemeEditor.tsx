@@ -811,6 +811,28 @@ export function ThemeEditor({
                   updateToken(["codeBlock", "borderRadius"], value)
                 }
               />
+              <Field label="代码块外框">
+                <SelectInput
+                  value={getToken(tokens, ["codeBlock", "frame"], "plain")}
+                  onChange={(value) => updateToken(["codeBlock", "frame"], value)}
+                  options={[
+                    { value: "plain", label: "普通" },
+                    { value: "mac", label: "Mac 窗口（三个圆点）" },
+                  ]}
+                />
+              </Field>
+              <Field label="语法高亮">
+                <SelectInput
+                  value={getToken(tokens, ["codeBlock", "highlight"], "on")}
+                  onChange={(value) =>
+                    updateToken(["codeBlock", "highlight"], value)
+                  }
+                  options={[
+                    { value: "on", label: "开启（按背景自动配色）" },
+                    { value: "off", label: "关闭" },
+                  ]}
+                />
+              </Field>
               <Field label="页面内边距">
                 <TextInput
                   value={getToken(tokens, ["page", "padding"], "28px 20px")}

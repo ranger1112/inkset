@@ -461,6 +461,38 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
               })
             }
           />
+          <label className="block">
+            <span className="mb-1 block text-[11px] text-ink-soft">外框</span>
+            <select
+              value={tokens.codeBlock.frame ?? "plain"}
+              onChange={(event) =>
+                patch((draft) => {
+                  draft.codeBlock.frame =
+                    event.target.value === "mac" ? "mac" : "plain";
+                })
+              }
+              className="h-10 w-full border border-line bg-background px-2 text-[11px] outline-none focus:border-accent"
+            >
+              <option value="plain">普通</option>
+              <option value="mac">Mac 窗口</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[11px] text-ink-soft">语法高亮</span>
+            <select
+              value={tokens.codeBlock.highlight ?? "on"}
+              onChange={(event) =>
+                patch((draft) => {
+                  draft.codeBlock.highlight =
+                    event.target.value === "off" ? "off" : "on";
+                })
+              }
+              className="h-10 w-full border border-line bg-background px-2 text-[11px] outline-none focus:border-accent"
+            >
+              <option value="on">开启（按背景自动配色）</option>
+              <option value="off">关闭</option>
+            </select>
+          </label>
         </Group>
       </div>
 
