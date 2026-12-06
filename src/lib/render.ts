@@ -62,6 +62,41 @@ export function css(obj: Record<string, unknown> = {}) {
 }
 
 // 对齐取值来自 marked 的 token（left/center/right），仍是外部数据，做一次白名单
+/**
+ * 把段落 `margin` 简写转换成 `padding` 声明。
+ *
+ * - 上下边距折半后写进 padding-top / padding-bottom（不折叠，可叠加）
+ * - 左右边距**不再使用**：公众号正文的左右留白由 page.padding 负责，
+ *   段落自己再加一层会让行宽变窄。这里显式置 0，避免残留 margin 左右值
+ *   在嵌套场景（引用、列表）里重复叠加。
+ * - 同时把 margin 清零，确保浏览器不再拿它参与折叠
+ */
+function paragraphSpacingAsPadding(margin: string | undefined): Record<string, string> {
+  const parts = (margin ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) {
+    return { margin: "0", paddingTop: "0", paddingBottom: "0" };
+  }
+
+  const pickTop = parts[0];
+  const pickBottom =
+    parts.length === 1 ? parts[0] : parts.length >= 3 ? parts[2] : parts[0];
+
+  return {
+    margin: "0",
+    paddingTop: halfLength(pickTop),
+    paddingBottom: halfLength(pickBottom),
+  };
+}
+
+/** 把 `16px` 折半成 `8px`；无法解析的值原样返回 */
+function halfLength(value: string): string {
+  const match = String(value).match(/^(-?\d+(?:\.\d+)?)(px|em|rem|%)$/);
+  if (!match) return value;
+  const number = parseFloat(match[1]);
+  const half = Math.round((number / 2) * 100) / 100;
+  return `${half}${match[2]}`;
+}
+
 const ALIGNMENT = new Set(["left", "center", "right"]);
 const alignStyle = (align?: string) =>
   align && ALIGNMENT.has(align) ? `text-align:${align};` : "";
@@ -100,8 +135,16 @@ export function renderMarkdown(
     return `<${tag} style="${style}">${this.parser.parseInline(inline)}</${tag}>\n`;
   };
 
+  // 段落间距用 padding 承载，不用 margin。
+  //
+  // 相邻块元素的上下 margin 会折叠成较大值：段间距设 4px，遇到
+  // 标题的 40px 上边距就被完全吃掉，用户看到「改了没反应」。
+  // padding 不参与折叠，与相邻元素的 margin 相加，所见即所得。
+  //
+  // 上下各取一半，让段前段后都被撑开；水平方向沿用 margin 的左右值。
   renderer.paragraph = function ({ tokens: inline }: any) {
-    return `<p style="${css(paragraph)}">${this.parser.parseInline(inline)}</p>\n`;
+    const style = css({ ...paragraph, ...paragraphSpacingAsPadding(paragraph.margin) });
+    return `<p style="${style}">${this.parser.parseInline(inline)}</p>\n`;
   };
 
   renderer.code = function ({ text, lang, escaped }: any) {
@@ -128,8 +171,15 @@ export function renderMarkdown(
   };
 
   renderer.blockquote = function ({ tokens: inner }: any) {
-    const pStyle = css(paragraph);
-    const pStyleCompact = css({ ...paragraph, margin: "0 0 8px" });
+    // 引用内部的段落要收紧：外面已经有引用自己的 padding，
+    // 段落再撑上下留白会让引用块虚胖。这里直接替换成紧凑版。
+    const pStyle = css({ ...paragraph, ...paragraphSpacingAsPadding(paragraph.margin) });
+    const pStyleCompact = css({
+      ...paragraph,
+      margin: "0",
+      paddingTop: "0",
+      paddingBottom: "0",
+    });
     let body = this.parser.parse(inner);
     if (pStyle) body = body.split(`style="${pStyle}"`).join(`style="${pStyleCompact}"`);
     return `<blockquote style="${css(blockquote)}">${body}</blockquote>\n`;

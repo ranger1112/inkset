@@ -163,6 +163,52 @@ const evilImage = renderMarkdown(
 check("图片：javascript src 不生成 img", !evilImage.includes("<img"));
 check("图片：仍保留 alt 文本", evilImage.includes("截图"));
 
+// —— 段落间距转 padding（不受 margin 折叠影响）——
+function paragraphStyleOf(html: string): string {
+  return html.match(/<p style="([^"]*)"/)?.[1] ?? "";
+}
+
+const spacingTokens = JSON.parse(JSON.stringify(seedThemes[0].tokens));
+spacingTokens.paragraph.margin = "24px 0px";
+
+const spacingHtml = renderMarkdown("正文段落。", spacingTokens, { mode: "wechat" });
+const spacingStyle = paragraphStyleOf(spacingHtml);
+check("段落 margin 被清零", spacingStyle.includes("margin:0"));
+check("段落间距写进 padding-bottom", spacingStyle.includes("padding-bottom:12px"));
+check("段落间距写进 padding-top", spacingStyle.includes("padding-top:12px"));
+check("不再残留 margin-bottom", !spacingStyle.includes("margin-bottom"));
+
+// 三值简写：上 / 左右 / 下
+const threeValue = JSON.parse(JSON.stringify(seedThemes[0].tokens));
+threeValue.paragraph.margin = "8px 0px 24px";
+const threeStyle = paragraphStyleOf(
+  renderMarkdown("正文。", threeValue, { mode: "wechat" }),
+);
+check(
+  "三值简写的下边距取第三项",
+  threeStyle.includes("padding-top:4px") && threeStyle.includes("padding-bottom:12px"),
+);
+
+// 0 间距不应产生 padding
+const zeroSpacing = JSON.parse(JSON.stringify(seedThemes[0].tokens));
+zeroSpacing.paragraph.margin = "0";
+const zeroStyle = paragraphStyleOf(
+  renderMarkdown("正文。", zeroSpacing, { mode: "wechat" }),
+);
+check(
+  "0 间距产出 0 padding",
+  zeroStyle.includes("padding-top:0") && zeroStyle.includes("padding-bottom:0"),
+);
+
+// 引用内部的段落要收紧，不能带上段落间距
+const quoteHtml = renderMarkdown("> 引用文字", spacingTokens, { mode: "wechat" });
+const quoteInner = quoteHtml.match(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/)?.[1] ?? "";
+const quotePStyle = quoteInner.match(/<p style="([^"]*)"/)?.[1] ?? "";
+check(
+  "引用内段落不撑开间距",
+  quotePStyle.includes("padding-bottom:0") && quotePStyle.includes("padding-top:0"),
+);
+
 if (failures > 0) {
   console.error(`${failures} 项失败`);
   process.exit(1);

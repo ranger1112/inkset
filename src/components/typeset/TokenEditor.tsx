@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { applyBodyStyle, resolveBodyStyle } from "@/lib/body-style";
 import {
-  formatBoxSpacing,
-  parseBoxSpacing,
+  effectiveBlockSpacing,
+  withUniformBlockSpacing,
   type BoxSpacing,
 } from "@/lib/box-spacing";
 import type { ThemeTokens } from "@/lib/theme-schema";
@@ -42,12 +43,23 @@ type Props = {
   dirty: boolean;
 };
 
-/** 从 "16px" / "1.8" 里拆出数值与单位 */
-function splitLength(value: string | undefined, fallback: string) {
+/**
+ * 从 "16px" / "1.8" 里拆出数值与单位。
+ *
+ * `unitLess` 表示这个输入框接受无单位值（行高就是这种）。
+ * 其它长度字段如果遇到裸数字，单位要落成 px 而不是空串——空串会让
+ * 用户一改数字就产出 `margin: 12 0 20px` 这种非法 CSS。
+ */
+function splitLength(
+  value: string | undefined,
+  fallback: string,
+  unitLess = false,
+) {
   const raw = (value ?? fallback).trim();
   const match = raw.match(/^(-?\d+(?:\.\d+)?)(px|em|rem|%)?$/);
   if (!match) return { number: fallback.replace(/[^\d.]/g, ""), unit: "px" };
-  return { number: match[1], unit: match[2] ?? "" };
+  const unit = match[2] ?? (unitLess ? "" : "px");
+  return { number: match[1], unit };
 }
 
 function ColorInput({
@@ -100,7 +112,10 @@ function LengthInput({
   onChange: (next: string) => void;
   units?: string[];
 }) {
-  const parsed = splitLength(value, "16px");
+  // `units` 含空串说明这个字段允许无单位（行高就是这种）；
+  // 其余长度字段必须带单位，否则整条 CSS 会被浏览器丢弃。
+  const unitLess = units.includes("");
+  const parsed = splitLength(value, "16px", unitLess);
   const [unit, setUnit] = useState(parsed.unit);
   // 输入框用本地字符串承接：删空时不强行回填 16，用户才能重输
   const [draft, setDraft] = useState(parsed.number);
@@ -110,18 +125,21 @@ function LengthInput({
   // 后者会触发级联渲染，也被 lint 规则拦。
   const [syncedValue, setSyncedValue] = useState(value);
   if (value !== syncedValue) {
-    const next = splitLength(value, "16px");
+    const next = splitLength(value, "16px", unitLess);
     setSyncedValue(value);
     // 本地正在输入空值时不要覆盖用户的手动清空
     if (draft !== "") {
       setDraft(next.number);
+      // 输入框本身必须始终有一个具体单位；裸数字由 splitLength 归一成 px
       setUnit(next.unit);
     }
   }
 
   return (
-    <label className="block">
-      <span className="mb-1 block text-[11px] text-ink-soft">{label}</span>
+    <span className="block">
+      {label ? (
+        <span className="mb-1 block text-[11px] text-ink-soft">{label}</span>
+      ) : null}
       <div className="flex border border-line bg-background">
         <input
           type="number"
@@ -134,7 +152,7 @@ function LengthInput({
           }}
           onBlur={() => {
             if (draft === "") {
-              const fallback = splitLength(value, "16px").number;
+              const fallback = splitLength(value, "16px", unitLess).number;
               setDraft(fallback);
               onChange(`${fallback}${unit}`);
             }
@@ -157,7 +175,7 @@ function LengthInput({
           ))}
         </select>
       </div>
-    </label>
+    </span>
   );
 }
 
@@ -186,16 +204,24 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
     onChange(next);
   }
 
-  const paragraphMargin = parseBoxSpacing(
+  // 相邻段落的上下 margin 会折叠成较大值，暴露「上 / 下」两个输入框
+  // 只会让人以为改了没反应。这里只显示折叠后的实际间距。
+  const blockSpacing = effectiveBlockSpacing(
     tokens.paragraph.margin,
     DEFAULT_PARAGRAPH_MARGIN,
   );
 
-  function patchParagraphMargin(side: "top" | "bottom", next: string) {
+  // 正文字号 / 行高 / 颜色真正生效的是「段落合成值」，
+  // 直接读 page.* 会拿到被 paragraph 覆盖掉的假值
+  const body = resolveBodyStyle(tokens);
+
+  function patchBlockSpacing(next: string) {
     patch((draft) => {
-      const box = parseBoxSpacing(draft.paragraph.margin, DEFAULT_PARAGRAPH_MARGIN);
-      box[side] = next;
-      draft.paragraph.margin = formatBoxSpacing(box);
+      draft.paragraph.margin = withUniformBlockSpacing(
+        draft.paragraph.margin,
+        DEFAULT_PARAGRAPH_MARGIN,
+        next,
+      );
     });
   }
 
@@ -236,31 +262,19 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
 
           <LengthInput
             label="字号"
-            value={tokens.page.fontSize}
-            onChange={(next) =>
-              patch((draft) => {
-                draft.page.fontSize = next;
-              })
-            }
+            value={body.fontSize}
+            onChange={(next) => onChange(applyBodyStyle(tokens, { fontSize: next }))}
           />
           <LengthInput
             label="行高"
-            value={tokens.page.lineHeight}
+            value={body.lineHeight}
             units={["", "px", "em", "rem"]}
-            onChange={(next) =>
-              patch((draft) => {
-                draft.page.lineHeight = next;
-              })
-            }
+            onChange={(next) => onChange(applyBodyStyle(tokens, { lineHeight: next }))}
           />
           <ColorInput
             label="文字颜色"
-            value={tokens.page.color}
-            onChange={(next) =>
-              patch((draft) => {
-                draft.page.color = next;
-              })
-            }
+            value={body.color}
+            onChange={(next) => onChange(applyBodyStyle(tokens, { color: next }))}
           />
           <ColorInput
             label="页面背景"
@@ -343,16 +357,17 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
         </Group>
 
         <Group title="段落">
-          <LengthInput
-            label="段间距（上）"
-            value={paragraphMargin.top}
-            onChange={(next) => patchParagraphMargin("top", next)}
-          />
-          <LengthInput
-            label="段间距（下）"
-            value={paragraphMargin.bottom}
-            onChange={(next) => patchParagraphMargin("bottom", next)}
-          />
+          <label className="col-span-2 block">
+            <span className="mb-1 block text-[11px] text-ink-soft">段间距</span>
+            <LengthInput
+              label=""
+              value={blockSpacing}
+              onChange={patchBlockSpacing}
+            />
+            <span className="mt-1 block text-[10px] leading-4 text-muted">
+              相邻段落之间的留白。渲染时转成 padding，不会被标题或列表的边距吃掉。
+            </span>
+          </label>
         </Group>
 
         <Group title="链接">
