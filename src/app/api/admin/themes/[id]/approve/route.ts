@@ -1,6 +1,8 @@
+import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { adminWriteGuard } from "@/lib/admin";
 import { prisma } from "@/lib/prisma";
+import { checkVersionConflict } from "@/lib/theme-versioning";
 import { REVIEW_TRANSITIONS, badTransition, canTransition } from "@/lib/workspace";
 
 export const dynamic = "force-dynamic";
@@ -42,15 +44,28 @@ export async function POST(
 
       const updated = await tx.theme.findUniqueOrThrow({ where: { id } });
 
-      // 审核通过等于首次发布，写一条版本记录
-      await tx.themeVersion.create({
-        data: {
-          themeId: id,
-          version: updated.version,
-          tokens: updated.tokens as object,
-          changelog: "Approved",
-        },
-      });
+      // 在事务内用刚读到的 version/tokens 重新校验，避免
+      // admin PUT 在预检查和写版本记录之间插进来造成版本历史断档。
+      const check = await checkVersionConflict(
+        id,
+        updated.version,
+        updated.tokens,
+        tx,
+      );
+      if (!check.ok) throw new VersionConflictError(check.error);
+
+      // 首次发布写版本记录；同版本同内容的重复审核是幂等的，
+      // 不重复插入（ThemeVersion 有 (themeId, version) 唯一约束）。
+      if (!check.exists) {
+        await tx.themeVersion.create({
+          data: {
+            themeId: id,
+            version: updated.version,
+            tokens: updated.tokens as object,
+            changelog: "Approved",
+          },
+        });
+      }
 
       return updated;
     });
@@ -63,8 +78,25 @@ export async function POST(
         { status: 409 },
       );
     }
+    if (error instanceof VersionConflictError) {
+      return NextResponse.json(
+        { error: error.message, currentVersion: existing.version },
+        { status: 409 },
+      );
+    }
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      return NextResponse.json(
+        { error: "版本记录已被其他操作写入，请刷新后重试" },
+        { status: 409 },
+      );
+    }
     throw error;
   }
 }
 
 class ConcurrentReviewError extends Error {}
+
+class VersionConflictError extends Error {}

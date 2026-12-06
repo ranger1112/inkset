@@ -37,11 +37,15 @@ export async function generateMetadata({
   const { slug } = await params;
   const theme = await prisma.theme.findUnique({
     where: { slug },
-    select: { name: true },
+    select: { name: true, status: true },
   });
 
   return {
-    title: theme ? `排版 · ${theme.name} · Inkset` : "排版 · Inkset",
+    // 草稿 / 待审 / 下架主题的标题不应通过 <title> 泄露给无权查看的人
+    title:
+      theme?.status === "published"
+        ? `排版 · ${theme.name} · Inkset`
+        : "排版 · Inkset",
   };
 }
 

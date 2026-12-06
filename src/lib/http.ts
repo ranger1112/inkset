@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readStreamWithLimit } from "./body-limit";
 
 // README 承诺的主题 JSON 上限
 export const MAX_THEME_JSON_BYTES = 64 * 1024;
@@ -25,22 +26,21 @@ export async function readJsonObjectBody(
 
   let raw: string;
   try {
-    raw = await req.text();
+    const bytes = await readStreamWithLimit(req.body, maxBytes);
+    if (!bytes) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { error: "请求体超过大小限制" },
+          { status: 413 },
+        ),
+      };
+    }
+    raw = new TextDecoder().decode(bytes);
   } catch {
     return {
       ok: false,
       response: NextResponse.json({ error: "读取请求体失败" }, { status: 400 }),
-    };
-  }
-
-  // 未声明 Content-Length（分块传输）时，读完再兜一次
-  if (Buffer.byteLength(raw, "utf8") > maxBytes) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { error: "请求体超过大小限制" },
-        { status: 413 },
-      ),
     };
   }
 

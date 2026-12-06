@@ -29,12 +29,15 @@ export function compareSemver(a: string, b: string): number {
  * - 同版本已存在但内容变了 -> 拒绝，避免静默覆盖历史
  * - 版本记录里最大版本高于提交版本 -> 拒绝，避免悄悄降级
  */
+type VersionClient = Pick<typeof prisma, "themeVersion">;
+
 export async function checkVersionConflict(
   themeId: string,
   version: string,
   tokens: unknown,
+  client: VersionClient = prisma,
 ): Promise<VersionCheck> {
-  const versions = await prisma.themeVersion.findMany({
+  const versions = await client.themeVersion.findMany({
     where: { themeId },
     select: { version: true, tokens: true },
     orderBy: { createdAt: "asc" },

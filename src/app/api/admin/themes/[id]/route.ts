@@ -54,17 +54,8 @@ export async function PUT(
       ? rawStatus
       : existing.status;
 
-  // 先检查再写入：已发布过的版本不允许回退或改内容
-  const check = await checkVersionConflict(id, theme.version, theme.tokens);
-  if (!check.ok) {
-    return NextResponse.json(
-      { error: check.error, currentVersion: theme.version },
-      { status: 409 },
-    );
-  }
-
   try {
-    // 更新与版本记录同一事务：发布成功但版本没写会让历史断档
+    // 更新与版本校验/记录同一事务：发布成功但版本没写会让历史断档
     const updated = await prisma.$transaction(async (tx) => {
       const saved = await tx.theme.update({
         where: { id },
@@ -85,6 +76,15 @@ export async function PUT(
         },
       });
 
+      // 在事务内用刚写入的值校验，避免并发发布在预检查之后插进来
+      const check = await checkVersionConflict(
+        saved.id,
+        saved.version,
+        saved.tokens,
+        tx,
+      );
+      if (!check.ok) throw new VersionConflictError(check.error);
+
       // 只有发布态才写版本记录；草稿改动不占用版本历史
       if (status === "published" && !check.exists) {
         await tx.themeVersion.create({
@@ -102,6 +102,12 @@ export async function PUT(
 
     return NextResponse.json({ theme: updated });
   } catch (error) {
+    if (error instanceof VersionConflictError) {
+      return NextResponse.json(
+        { error: error.message, currentVersion: theme.version },
+        { status: 409 },
+      );
+    }
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
@@ -111,3 +117,5 @@ export async function PUT(
     throw error;
   }
 }
+
+class VersionConflictError extends Error {}
