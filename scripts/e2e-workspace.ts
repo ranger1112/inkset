@@ -1,4 +1,6 @@
 import { PrismaClient } from "@prisma/client";
+import { hashPassword } from "../src/lib/auth/password";
+import { createOpaqueToken, sha256 } from "../src/lib/auth/tokens";
 import { seedThemes } from "../src/lib/themes";
 
 const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
@@ -229,10 +231,66 @@ async function main() {
   check("撤回 200", withdraw.status === 200, withdraw.status);
   check("撤回后变 draft", withdrawn.theme?.status === "draft", withdrawn.theme?.status);
 
+  // ── 15. 未验证邮箱：可以建草稿，但不能提交审核 ──
+  // 创建草稿的门槛已放开，验证门槛移到「提交审核」
+  const unverifiedEmail = `unverified+${stamp}@example.com`;
+  const unverified = await prisma.user.create({
+    data: {
+      email: unverifiedEmail,
+      name: "未验证用户",
+      passwordHash: await hashPassword("e2e-unverified-pass-1"),
+    },
+    select: { id: true },
+  });
+
+  // 未验证不能登录（既有规则），直接造会话测试后续链路
+  const unverifiedToken = createOpaqueToken();
+  await prisma.session.create({
+    data: {
+      tokenHash: sha256(unverifiedToken),
+      userId: unverified.id,
+      expiresAt: new Date(Date.now() + 3600_000),
+    },
+  });
+  const unverifiedAuth = {
+    cookie: `inkset_session=${unverifiedToken}`,
+    "content-type": "application/json",
+  };
+
+  const unverifiedSlug = `e2e-unverified-${stamp}`;
+  const unverifiedDraft = await fetch(`${BASE}/api/workspace/themes`, {
+    method: "POST",
+    headers: unverifiedAuth,
+    body: JSON.stringify({
+      ...JSON.parse(JSON.stringify(seedThemes[0])),
+      slug: unverifiedSlug,
+      name: "未验证用户的草稿",
+    }),
+  });
+  const unverifiedDraftBody = await json(unverifiedDraft);
+  check("未验证用户可创建草稿", unverifiedDraft.status === 201, unverifiedDraft.status);
+
+  const unverifiedThemeId = unverifiedDraftBody.theme?.id;
+  if (unverifiedThemeId) {
+    const unverifiedSubmit = await fetch(
+      `${BASE}/api/workspace/themes/${unverifiedThemeId}/submit`,
+      { method: "POST", headers: unverifiedAuth },
+    );
+    const unverifiedSubmitBody = await json(unverifiedSubmit);
+    check("未验证用户提交审核被 403", unverifiedSubmit.status === 403, unverifiedSubmit.status);
+    check(
+      "错误信息指向邮箱验证",
+      typeof unverifiedSubmitBody.error === "string" &&
+        unverifiedSubmitBody.error.includes("验证邮箱"),
+      unverifiedSubmitBody.error,
+    );
+  }
+
   // ── 清理 ──
   await prisma.theme.deleteMany({ where: { slug: { startsWith: `e2e-ws-${stamp}` } } });
+  await prisma.theme.deleteMany({ where: { slug: unverifiedSlug } });
   await prisma.user.deleteMany({
-    where: { email: { in: [creatorEmail, otherEmail] } },
+    where: { email: { in: [creatorEmail, otherEmail, unverifiedEmail] } },
   });
   console.log("cleanup done");
 }

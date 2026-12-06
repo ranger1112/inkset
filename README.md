@@ -50,7 +50,7 @@ npm run dev
 
 「我的风格」里点投稿会创建一个 `ownerType = community` 的主题，进 `/workspace` 工作台。提交审核后状态变 `pending`，内容锁定；管理员在 `/admin/review` 审核队列里通过（变 `published` 并写入版本记录）或驳回（`rejected` + 必填理由，创作者在工作台能看到）。待审状态可以撤回成草稿。
 
-`/admin/import`：粘贴 `mp.weixin.qq.com` 链接 → 服务端抓正文、解析 `<style>` 与行内样式 → 归纳 tokens → 先存草稿。抽取优先级：行内 `style` > `<style>` 规则 > 同类元素多数票 > 默认值。只认 `mp.weixin.qq.com`，不跟随跨域跳转，响应上限 8MB、超时 20 秒。
+`/import`：粘贴 `mp.weixin.qq.com` 链接 → 服务端抓正文、解析 `<style>` 与行内样式 → 归纳 tokens → 先存草稿。所有登录用户可用（不要求邮箱已验证），管理员保存为官方主题、普通用户保存为社区草稿。抽取优先级：行内 `style` > `<style>` 规则 > 同类元素多数票 > 默认值。只认 `mp.weixin.qq.com`，不跟随跨域跳转，响应上限 8MB、超时 20 秒，每用户每小时 10 次。
 
 ## 主题协议
 
@@ -107,9 +107,8 @@ npm run dev
 ```text
 GET  /api/themes                    已发布列表（?q=&tag=&sort=&page=&pageSize=）
 GET  /api/themes/[slug]             主题详情
-POST /api/themes/[slug]/download    下载 JSON + 下载计数
 POST /api/render                    Markdown + tokens → 内联 HTML
-POST /api/admin/import-article      解析公众号文章（管理员）
+POST /api/import-article            解析公众号文章（登录用户）
 
 GET  /api/admin/verify              当前管理员身份
 GET  /api/admin/themes              全部主题（含草稿）

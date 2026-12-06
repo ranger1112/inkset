@@ -111,6 +111,21 @@ export default async function Home({
             <p className="mt-6 max-w-xl text-sm leading-7 text-ink-soft">
               官方主题与社区创作。每一项都是受限的 JSON 设计令牌——安全、可实时预览、可一键复制到公众号。
             </p>
+
+            <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-3">
+              <Link
+                href="/import"
+                className="inline-flex h-11 items-center gap-2 border border-rule bg-accent px-5 text-sm font-medium text-background transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                从我的文章提取风格
+                <span aria-hidden className="font-mono text-xs opacity-80">
+                  →
+                </span>
+              </Link>
+              <span className="text-xs leading-5 text-muted">
+                粘贴公众号链接，自动识别字体、配色与间距
+              </span>
+            </div>
           </div>
 
           <dl className="hidden shrink-0 border-l border-line pl-6 text-right lg:block">

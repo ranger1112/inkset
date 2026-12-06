@@ -158,13 +158,20 @@ async function main() {
   const invalidBody = await invalid.json();
   check("危险 tokens 被拒", invalidBody.ok === false, invalidBody);
 
-  // 9. 导入接口的 SSRF 防护
-  const ssrf = await fetch(`${BASE}/api/admin/import-article`, {
+  // 9. 导入接口的 SSRF 防护（已开放给所有登录用户）
+  const ssrf = await fetch(`${BASE}/api/import-article`, {
     method: "POST",
     headers: headers(),
     body: JSON.stringify({ url: "http://127.0.0.1:5432/" }),
   });
   check("非微信域名被拒 400", ssrf.status === 400, ssrf.status);
+
+  const ssrfAnon = await fetch(`${BASE}/api/import-article`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ url: "https://mp.weixin.qq.com/s/abc" }),
+  });
+  check("未登录导入被拒 401", ssrfAnon.status === 401, ssrfAnon.status);
 
   // 10. 同版本改内容应被拒（放在最后：被拒后主题状态不变，不影响前面的公开接口断言）
   const conflict = await fetch(`${BASE}/api/admin/themes/${id}`, {

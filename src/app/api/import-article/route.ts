@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { adminWriteGuard } from "@/lib/admin";
+import { requireJsonContentType, sameOriginError } from "@/lib/auth/csrf";
+import { requireUser } from "@/lib/auth/guard";
+import { checkImportAllowed } from "@/lib/auth/rate-limits";
 import { MAX_THEME_JSON_BYTES, readJsonObjectBody } from "@/lib/http";
 import { formatZodError, themeInputSchema, SLUG_REGEX } from "@/lib/theme-schema";
 import { extractArticleMeta, extractThemeTokens } from "@/lib/theme-extract";
@@ -19,9 +21,27 @@ function slugFromTitle(title: string, fallbackSeed: string) {
   return `imported-${fallbackSeed}`;
 }
 
+/**
+ * 从公众号文章提取排版风格。
+ *
+ * 对所有登录用户开放（不要求邮箱已验证）——提取本身是只读操作，
+ * 真正对外发布要走「提交审核」，那里才校验邮箱。
+ *
+ * 该接口会触发对外抓取，因此按用户配额限流；限流键用 userId
+ * 而不是 IP：登录后一定拿得到，也不受 TRUST_PROXY 影响。
+ */
 export async function POST(req: Request) {
-  const guard = await adminWriteGuard(req);
+  const originError = sameOriginError(req.headers);
+  if (originError) return originError;
+
+  const contentTypeError = requireJsonContentType(req.headers);
+  if (contentTypeError) return contentTypeError;
+
+  const guard = await requireUser();
   if (!guard.ok) return guard.response;
+
+  const limitError = checkImportAllowed(guard.session.user.id);
+  if (limitError) return limitError;
 
   const bodyResult = await readJsonObjectBody(req, MAX_THEME_JSON_BYTES);
   if (!bodyResult.ok) return bodyResult.response;

@@ -65,6 +65,18 @@ const changePasswordLimiter = new FailureLimiter({
   lockoutMs: 15 * 60_000,
 });
 
+/**
+ * 文章导入配额。
+ *
+ * 该接口会触发对外抓取，必须限流；键用 userId——登录用户一定拿得到，
+ * 不像 IP 那样依赖 TRUST_PROXY。
+ */
+const importUserLimiter = new QuotaLimiter({
+  maxFailures: 10,
+  windowMs: 60 * 60_000,
+  lockoutMs: 0,
+});
+
 export function rateLimitedResponse(retryAfterMs: number) {
   return NextResponse.json(
     { error: "尝试次数过多，请稍后再试" },
@@ -177,4 +189,11 @@ export function recordChangePasswordFailure(userId: string) {
 
 export function recordChangePasswordSuccess(userId: string) {
   changePasswordLimiter.recordSuccess(`user:${userId}`);
+}
+
+/** 文章导入：每用户每小时 10 次 */
+export function checkImportAllowed(userId: string): NextResponse | null {
+  const decision = importUserLimiter.consume(`user:${userId}`);
+  if (!decision.allowed) return rateLimitedResponse(decision.retryAfterMs);
+  return null;
 }

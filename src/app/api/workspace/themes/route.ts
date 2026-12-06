@@ -27,14 +27,8 @@ export async function POST(req: Request) {
   const guard = await requireUser();
   if (!guard.ok) return guard.response;
 
-  // 投稿要求邮箱已验证
-  if (!guard.session.user.emailVerified) {
-    return NextResponse.json(
-      { error: "投稿前需要先验证邮箱" },
-      { status: 403 },
-    );
-  }
-
+  // 创建草稿不要求邮箱已验证：未验证用户可以先提取/微调，
+  // 真正对外公开走「提交审核」，那里的检查才是门槛。
   const bodyResult = await readJsonObjectBody(req, MAX_THEME_JSON_BYTES);
   if (!bodyResult.ok) return bodyResult.response;
 
