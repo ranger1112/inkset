@@ -205,7 +205,7 @@ export function TypesetWorkspace({
     // 显式算高度：视口 − 根布局 header(64px) − footer(约 166px)。
     // 不用 flex 链是因为 main 没有确定高度，min-h-0 只会让内容撑开。
     // 排版页是工作台场景，不需要页脚，因此这里把它挤出视口。
-    <div className="typeset-shell flex h-[calc(100dvh-4rem)] flex-col">
+    <div className="typeset-shell flex h-[calc(100dvh-65px)] flex-col">
       {/* 顶栏：一条扁平的工具栏，不再占掉半屏 */}
       <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-5 py-2.5">
         <div className="flex min-w-0 items-center gap-3">

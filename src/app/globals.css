@@ -44,6 +44,49 @@
     box-sizing: border-box;
   }
 
+  /*
+   * 滚动条：浏览器默认的灰白方块跟纸媒配色完全不搭。
+   * 统一成「细、圆角、朱砂点缀」的一套，两套标准都写上：
+   * - scrollbar-width / scrollbar-color：Firefox 与新版 Chromium
+   * - ::-webkit-scrollbar：Safari 与旧版 Chromium
+   *
+   * 轨道保持透明，只有滑块可见——滚动条不再是视觉噪音。
+   */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    /* 2px 透明边框 + background-clip 让滑块看起来更细，两侧留白 */
+    background-color: var(--line-strong);
+    background-clip: padding-box;
+    border: 2px solid transparent;
+    border-radius: 6px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--muted);
+  }
+
+  *::-webkit-scrollbar-thumb:active {
+    background-color: var(--accent);
+  }
+
+  /* 角落那块小方块不需要 */
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
   html {
     scroll-behavior: smooth;
     /*
