@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ClipboardButton } from "@/components/ClipboardButton";
 import { ThemePreview } from "@/components/ThemePreview";
 import { TokenEditor } from "@/components/typeset/TokenEditor";
+import { useColumnResize } from "@/components/typeset/useColumnResize";
 import { ChevronLeftIcon } from "@/components/icons";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
 import type { ThemeTokens } from "@/lib/theme-schema";
@@ -51,6 +52,9 @@ export function TypesetWorkspace({
   );
 
   const restoredRef = useRef(false);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const { widths, onPointerDown, onPointerMove, onPointerUp, reset } =
+    useColumnResize(gridRef);
 
   // 挂载后再读本地草稿，避免服务端与客户端首帧不一致
   useEffect(() => {
@@ -227,8 +231,21 @@ export function TypesetWorkspace({
         </div>
       </div>
 
-      {/* 三栏：各自独立滚动 */}
-      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] grid-cols-1 divide-y divide-line lg:grid-cols-[minmax(0,1fr)_380px] lg:divide-x lg:divide-y-0 xl:grid-cols-[minmax(0,1fr)_390px_300px]">
+      {/*
+       * 三栏：各自独立滚动，分隔线可拖拽调宽。
+       * 宽度用内联 grid-template-columns —— Tailwind 的任意值类
+       * 表达不了运行时变量。小屏（< lg）退回单列，拖拽隐藏。
+       */}
+      <div
+        ref={gridRef}
+        className="typeset-grid grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)]"
+        style={
+          {
+            "--col-preview": `${widths.preview}px`,
+            "--col-tokens": `${widths.tokens}px`,
+          } as React.CSSProperties
+        }
+      >
         {/* 编辑区：占满整栏高度，textarea 吃掉剩余空间 */}
         <div className="flex min-h-0 min-w-0 flex-col">
           <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2">
@@ -274,6 +291,21 @@ export function TypesetWorkspace({
           ) : null}
         </div>
 
+        {/* 分隔线 1：编辑区 ↔ 预览 */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整预览栏宽度"
+          onPointerDown={onPointerDown("preview")}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onDoubleClick={reset}
+          className="typeset-divider hidden cursor-col-resize touch-none items-center justify-center bg-line transition hover:bg-accent lg:flex"
+        >
+          <span className="h-8 w-px bg-line-strong" />
+        </div>
+
         {/* 预览：独立滚动，改值后往上翻也能看到 */}
         <div className="flex min-h-0 flex-col">
           <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2">
@@ -289,6 +321,21 @@ export function TypesetWorkspace({
               </div>
             )}
           </div>
+        </div>
+
+        {/* 分隔线 2：预览 ↔ 微调 */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整微调栏宽度"
+          onPointerDown={onPointerDown("tokens")}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onDoubleClick={reset}
+          className="typeset-divider hidden cursor-col-resize touch-none items-center justify-center bg-line transition hover:bg-accent xl:flex"
+        >
+          <span className="h-8 w-px bg-line-strong" />
         </div>
 
         {/* 微调面板：整栏独立滚动，不再被 560px 截断 */}

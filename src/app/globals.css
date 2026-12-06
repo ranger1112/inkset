@@ -113,6 +113,40 @@ body:has(.typeset-shell) > main {
   min-height: 0;
 }
 
+/*
+ * 三栏网格。
+ * - lg (1024px+)：编辑 | 预览，两栏
+ * - xl (1280px+)：编辑 | 预览 | 微调，三栏
+ * 列宽来自 --col-preview / --col-tokens，由拖拽 hook 写入内联样式。
+ * 分隔线宽度固定 5px，作为可拖拽的命中区。
+ */
+@media (min-width: 1024px) {
+  .typeset-grid {
+    grid-template-columns:
+      minmax(320px, 1fr)
+      5px
+      var(--col-preview, 460px);
+  }
+}
+
+@media (min-width: 1280px) {
+  .typeset-grid {
+    grid-template-columns:
+      minmax(320px, 1fr)
+      5px
+      var(--col-preview, 460px)
+      5px
+      var(--col-tokens, 340px);
+  }
+}
+
+/* 单列时把分隔线也一并收掉，避免多出一行 */
+@media (max-width: 1023px) {
+  .typeset-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .eyebrow {
   font-family: var(--font-mono);
   /* 11px 是辅助信息的可读下限；9px 在移动端几乎看不清 */
