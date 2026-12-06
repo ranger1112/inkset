@@ -15,6 +15,36 @@ const escapeHtml = (value: unknown = "") =>
 
 const kebab = (key: string) => key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
 
+/**
+ * 链接与图片的 URL 白名单。
+ *
+ * Markdown 里的 href 是外部数据，`javascript:` / `data:` / `vbscript:`
+ * 在 `mode: "blog"` 的 `<a>` 与所有 `<img src>` 上都会成为 XSS 面。
+ * 只放行 http(s)、mailto（仅链接）与相对路径。
+ */
+const SAFE_PROTOCOLS = new Set(["http:", "https:"]);
+
+export function isSafeUrl(raw: string, options: { allowMailto?: boolean } = {}): boolean {
+  const value = String(raw ?? "").trim();
+  if (!value) return false;
+  // 控制字符可以拆开 `java\tscript:` 绕过协议检测，一律拒绝
+  if (/[\u0000-\u001f\u007f]/.test(value)) return false;
+
+  // 相对路径：/foo、./foo、../foo、#anchor、?query
+  if (/^(?:\/|\.\/|\.\.\/|#|\?)/.test(value)) return true;
+  // 没有协议头也没有斜杠的，交给浏览器当相对路径处理
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value)) return true;
+
+  try {
+    const protocol = new URL(value, "https://placeholder.invalid").protocol;
+    if (SAFE_PROTOCOLS.has(protocol)) return true;
+    if (options.allowMailto && protocol === "mailto:") return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 // 属性值里出现引号会从 style="..." 逃逸，转义成实体；分号和反斜杠会破坏声明结构，直接丢弃
 const escapeStyleValue = (value: string) =>
   value
@@ -192,18 +222,30 @@ export function renderMarkdown(
   renderer.link = function ({ href, title, text, tokens: inner, autolink }: any) {
     const content = autolink ? escapeHtml(text) : this.parser.parseInline(inner);
     const hrefText = escapeHtml(href);
+
     if (mode === "wechat") {
       if (!href || href.startsWith("#")) return `<span style="${css(link)}">${content}</span>`;
       if (autolink || text === href) return `<span style="${css(link)}">${hrefText}</span>`;
       return `<span style="${css(link)}">${content}</span><span style="${css(linkUrl)}"> (${hrefText})</span>`;
     }
+
+    // 不安全协议降级成纯文本：保留可见内容与样式，不生成可点击的 <a>
+    if (!isSafeUrl(href, { allowMailto: true })) {
+      return `<span style="${css(link)}">${content}</span>`;
+    }
+
     const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
     return `<a href="${hrefText}"${titleAttr} style="${css(link)}">${content}</a>`;
   };
 
   renderer.image = function ({ href, title, text }: any) {
     const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
-    return `<img src="${escapeHtml(href)}" alt="${escapeHtml(text || "")}"${titleAttr} style="${css(image)}">`;
+    const src = isSafeUrl(href) ? href : "";
+    if (!src) {
+      // 不安全或空 src：只留 alt 文本，避免浏览器去请求怪协议
+      return `<span style="${css(image)}">${escapeHtml(text || "")}</span>`;
+    }
+    return `<img src="${escapeHtml(src)}" alt="${escapeHtml(text || "")}"${titleAttr} style="${css(image)}">`;
   };
 
   // 平台不允许 Markdown 里的原始 HTML 执行，直接转义成文本

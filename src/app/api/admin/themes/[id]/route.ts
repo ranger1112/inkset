@@ -4,7 +4,7 @@ import { adminGuard, adminWriteGuard } from "@/lib/admin";
 import { MAX_THEME_JSON_BYTES, readJsonObjectBody } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { formatZodError, themeInputSchema } from "@/lib/theme-schema";
-import { checkVersionConflict, recordThemeVersion } from "@/lib/theme-versioning";
+import { checkVersionConflict } from "@/lib/theme-versioning";
 
 export const dynamic = "force-dynamic";
 
@@ -64,34 +64,41 @@ export async function PUT(
   }
 
   try {
-    const updated = await prisma.theme.update({
-      where: { id },
-      data: {
-        slug: theme.slug,
-        name: theme.name,
-        description: theme.description,
-        status,
-        platform: theme.platform,
-        category: theme.category,
-        tags: theme.tags,
-        license: theme.license,
-        price: theme.price,
-        currency: theme.currency,
-        version: theme.version,
-        schemaVersion: theme.schemaVersion,
-        tokens: theme.tokens as Prisma.InputJsonValue,
-      },
-    });
+    // 更新与版本记录同一事务：发布成功但版本没写会让历史断档
+    const updated = await prisma.$transaction(async (tx) => {
+      const saved = await tx.theme.update({
+        where: { id },
+        data: {
+          slug: theme.slug,
+          name: theme.name,
+          description: theme.description,
+          status,
+          platform: theme.platform,
+          category: theme.category,
+          tags: theme.tags,
+          license: theme.license,
+          price: theme.price,
+          currency: theme.currency,
+          version: theme.version,
+          schemaVersion: theme.schemaVersion,
+          tokens: theme.tokens as Prisma.InputJsonValue,
+        },
+      });
 
-    // 只有发布态才写版本记录；草稿改动不占用版本历史
-    if (status === "published" && !check.exists) {
-      await recordThemeVersion(
-        updated.id,
-        updated.version,
-        updated.tokens,
-        "Published from admin",
-      );
-    }
+      // 只有发布态才写版本记录；草稿改动不占用版本历史
+      if (status === "published" && !check.exists) {
+        await tx.themeVersion.create({
+          data: {
+            themeId: saved.id,
+            version: saved.version,
+            tokens: saved.tokens as Prisma.InputJsonValue,
+            changelog: "Published from admin",
+          },
+        });
+      }
+
+      return saved;
+    });
 
     return NextResponse.json({ theme: updated });
   } catch (error) {

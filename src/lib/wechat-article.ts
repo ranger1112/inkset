@@ -15,6 +15,45 @@ export type FetchArticleResult =
   | { ok: true; url: string; html: string }
   | { ok: false; status: number; error: string };
 
+class BodyTooLargeError extends Error {}
+
+/** 边读边计数，超过上限立刻取消连接，避免无 Content-Length 的响应打爆内存 */
+async function readBodyWithLimit(response: Response, maxBytes: number): Promise<Uint8Array> {
+  const body = response.body;
+  if (!body) {
+    const buffer = new Uint8Array(await response.arrayBuffer());
+    if (buffer.byteLength > maxBytes) throw new BodyTooLargeError();
+    return buffer;
+  }
+
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new BodyTooLargeError();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
 function parseWechatUrl(raw: string): URL | null {
   let url: URL;
   try {
@@ -24,6 +63,8 @@ function parseWechatUrl(raw: string): URL | null {
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   if (!ALLOWED_HOSTS.has(url.hostname.toLowerCase())) return null;
+  // 非标准端口多半是探测内网服务的花样，一律拒绝
+  if (url.port !== "") return null;
   return url;
 }
 
@@ -102,9 +143,16 @@ export async function fetchWechatArticle(rawUrl: string): Promise<FetchArticleRe
       return { ok: false, status: 413, error: "文章页面过大，拒绝解析" };
     }
 
-    const buffer = await response.arrayBuffer();
-    if (buffer.byteLength > MAX_BYTES) {
-      return { ok: false, status: 413, error: "文章页面过大，拒绝解析" };
+    // 流式读取并在超限时立刻断开：没有 Content-Length 的 chunked
+    // 响应无法提前拒绝，整包读完再判断会让内存先被打满。
+    let buffer: Uint8Array;
+    try {
+      buffer = await readBodyWithLimit(response, MAX_BYTES);
+    } catch (error) {
+      if (error instanceof BodyTooLargeError) {
+        return { ok: false, status: 413, error: "文章页面过大，拒绝解析" };
+      }
+      return { ok: false, status: 502, error: "读取文章内容失败" };
     }
 
     const decoded = new TextDecoder("utf-8").decode(buffer);

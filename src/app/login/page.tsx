@@ -74,7 +74,7 @@ function LoginForm() {
     <AuthCard
       eyebrow="Account · 登录"
       title="回到你的版样"
-      description="登录后可以收藏主题、同步 Studio 草稿。"
+      description="登录后可以收藏主题、保存自己的排版风格、投稿到画廊。"
       footer={
         <>
           还没有账号？{" "}

@@ -15,9 +15,13 @@ export async function POST(
     return NextResponse.json({ error: "主题不存在" }, { status: 404 });
   }
 
+  // 官方主题下架回草稿（管理员还能继续改）；
+  // 社区主题下架置 taken_down，锁定后创作者不能自行再提交。
+  const nextStatus = existing.ownerType === "community" ? "taken_down" : "draft";
+
   const theme = await prisma.theme.update({
     where: { id },
-    data: { status: "draft" },
+    data: { status: nextStatus },
   });
 
   return NextResponse.json({ theme });

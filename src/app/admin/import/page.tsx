@@ -140,7 +140,7 @@ export default function ImportArticlePage() {
           >
             管理后台
           </Link>{" "}
-          输入管理员令牌。
+          登录管理员账号。
         </div>
       ) : null}
 

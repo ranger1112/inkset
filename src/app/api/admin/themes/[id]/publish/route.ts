@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminWriteGuard } from "@/lib/admin";
 import { prisma } from "@/lib/prisma";
-import { checkVersionConflict, recordThemeVersion } from "@/lib/theme-versioning";
+import { checkVersionConflict } from "@/lib/theme-versioning";
 
 export async function POST(
   req: Request,
@@ -24,14 +24,26 @@ export async function POST(
     );
   }
 
-  const theme = await prisma.theme.update({
-    where: { id },
-    data: { status: "published" },
-  });
+  // 状态变更与版本记录放在同一事务里，避免「发布成功但版本没写」的半截状态
+  const theme = await prisma.$transaction(async (tx) => {
+    const updated = await tx.theme.update({
+      where: { id },
+      data: { status: "published" },
+    });
 
-  if (!check.exists) {
-    await recordThemeVersion(id, theme.version, theme.tokens, "Published");
-  }
+    if (!check.exists) {
+      await tx.themeVersion.create({
+        data: {
+          themeId: id,
+          version: updated.version,
+          tokens: updated.tokens as object,
+          changelog: "Published",
+        },
+      });
+    }
+
+    return updated;
+  });
 
   return NextResponse.json({ theme, createdVersion: !check.exists });
 }

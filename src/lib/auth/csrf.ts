@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isTrustProxy } from "@/lib/request-identity";
 
 /**
  * 写接口的同源校验。
@@ -21,7 +22,10 @@ export function sameOriginError(headers: Headers): NextResponse | null {
   if (!origin) return null;
   if (origin === "null") return deny();
 
-  const host = headers.get("x-forwarded-host") ?? headers.get("host");
+  // 与 request-identity 保持一致：只有声明了可信反代才采信 x-forwarded-host。
+  // 否则攻击者可以自己带一个 x-forwarded-host 来伪造「同源」。
+  const forwardedHost = isTrustProxy() ? headers.get("x-forwarded-host") : null;
+  const host = forwardedHost ?? headers.get("host");
   if (!host) return deny();
 
   try {

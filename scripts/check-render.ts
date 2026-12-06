@@ -1,4 +1,4 @@
-import { css, renderMarkdown } from "../src/lib/render";
+import { css, isSafeUrl, renderMarkdown } from "../src/lib/render";
 import { SAMPLE_MARKDOWN } from "../src/lib/sample";
 import { seedThemes } from "../src/lib/themes";
 import { themeInputSchema } from "../src/lib/theme-schema";
@@ -125,6 +125,43 @@ check(
   parseTokensSafe(seedThemes[0].tokens).page.background ===
     seedThemes[0].tokens.page.background,
 );
+
+// —— URL 协议白名单 ——
+check("安全：https 放行", isSafeUrl("https://example.com"));
+check("安全：http 放行", isSafeUrl("http://example.com"));
+check("安全：相对路径放行", isSafeUrl("/posts/1"));
+check("安全：锚点放行", isSafeUrl("#section"));
+check("安全：空值拒绝", !isSafeUrl(""));
+check("安全：javascript: 拒绝", !isSafeUrl("javascript:alert(1)"));
+check("安全：大小写绕过拒绝", !isSafeUrl("JavaScript:alert(1)"));
+check("安全：data: 拒绝", !isSafeUrl("data:text/html,<script>alert(1)</script>"));
+check("安全：vbscript: 拒绝", !isSafeUrl("vbscript:msgbox(1)"));
+check("安全：制表符绕过拒绝", !isSafeUrl("java\tscript:alert(1)"));
+check("安全：换行绕过拒绝", !isSafeUrl("java\nscript:alert(1)"));
+check("安全：mailto 默认拒绝", !isSafeUrl("mailto:a@b.co"));
+check("安全：链接允许 mailto", isSafeUrl("mailto:a@b.co", { allowMailto: true }));
+check("安全：图片不允许 mailto", !isSafeUrl("mailto:a@b.co"));
+
+// blog 模式：不安全链接降级为 span，不出现 href
+const blogEvil = renderMarkdown("[点我](javascript:alert(1))", seedThemes[0].tokens, {
+  mode: "blog",
+});
+check("blog 模式：javascript 链接无 href", !blogEvil.includes("href="));
+check("blog 模式：仍保留可见文字", blogEvil.includes("点我"));
+
+const blogSafe = renderMarkdown("[官网](https://example.com)", seedThemes[0].tokens, {
+  mode: "blog",
+});
+check("blog 模式：安全链接保留 href", blogSafe.includes('href="https://example.com"'));
+
+// 图片：不安全 src 只留 alt 文本，不生成 <img>
+const evilImage = renderMarkdown(
+  "![截图](javascript:alert(1))",
+  seedThemes[0].tokens,
+  { mode: "blog" },
+);
+check("图片：javascript src 不生成 img", !evilImage.includes("<img"));
+check("图片：仍保留 alt 文本", evilImage.includes("截图"));
 
 if (failures > 0) {
   console.error(`${failures} 项失败`);

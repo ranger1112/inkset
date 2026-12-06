@@ -24,7 +24,10 @@ export function getClientKey(req: Request): string | null {
   return null;
 }
 
-function trustProxy() {
+/** 是否声明了「前面有可信反向代理」。CSRF 校验也复用这个判断。 */
+export function isTrustProxy(): boolean {
   const value = process.env.TRUST_PROXY?.trim().toLowerCase();
   return value === "1" || value === "true" || value === "yes";
 }
+
+const trustProxy = isTrustProxy;

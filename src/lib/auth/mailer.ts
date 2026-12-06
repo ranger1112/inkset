@@ -34,6 +34,22 @@ export function buildLink(path: string, params: Record<string, string>): string 
 
 let warnedAboutMissingSmtp = false;
 
+// transport 复用：每次发信都 createTransport 会反复建连接池
+let cachedTransport: { smtpUrl: string; send: (input: unknown) => Promise<unknown> } | null =
+  null;
+
+async function getTransport(smtpUrl: string) {
+  if (cachedTransport?.smtpUrl === smtpUrl) return cachedTransport;
+
+  const { default: nodemailer } = await import("nodemailer");
+  const transport = nodemailer.createTransport(smtpUrl);
+  cachedTransport = {
+    smtpUrl,
+    send: (input) => transport.sendMail(input as Parameters<typeof transport.sendMail>[0]),
+  };
+  return cachedTransport;
+}
+
 export async function sendMail({ to, subject, text }: MailInput): Promise<void> {
   const smtpUrl = process.env.SMTP_URL;
 
@@ -60,11 +76,10 @@ export async function sendMail({ to, subject, text }: MailInput): Promise<void> 
   }
 
   // 动态导入：没有 SMTP 时完全不加载 nodemailer
-  const { default: nodemailer } = await import("nodemailer");
-  const transport = nodemailer.createTransport(smtpUrl);
+  const transport = await getTransport(smtpUrl);
   const from = process.env.MAIL_FROM ?? "Inkset <no-reply@localhost>";
 
-  await transport.sendMail({ from, to, subject, text });
+  await transport.send({ from, to, subject, text });
 }
 
 /**

@@ -40,10 +40,18 @@ export async function POST(
     );
   }
 
-  const theme = await prisma.theme.update({
-    where: { id },
+  // 条件更新：两个管理员同时处理时只有一个能成功
+  const moved = await prisma.theme.updateMany({
+    where: { id, status: "pending" },
     data: { status: "rejected", reviewNote: parsed.data.note },
   });
+  if (moved.count !== 1) {
+    return NextResponse.json(
+      { error: "主题状态已被其他人改动，请刷新后重试" },
+      { status: 409 },
+    );
+  }
 
+  const theme = await prisma.theme.findUniqueOrThrow({ where: { id } });
   return NextResponse.json({ theme });
 }

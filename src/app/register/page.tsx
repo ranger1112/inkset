@@ -67,7 +67,7 @@ export default function RegisterPage() {
     <AuthCard
       eyebrow="Account · 注册"
       title="开一个版样账户"
-      description="注册后可以收藏主题、同步 Studio 草稿。邮箱验证后才能登录。"
+      description="注册后可以收藏主题、保存排版风格、投稿到画廊。邮箱验证后才能登录。"
       footer={
         <>
           已经有账号？{" "}

@@ -36,12 +36,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <div>
               <p className="display text-lg font-bold">Inkset</p>
               <p className="mt-2 max-w-sm text-xs leading-6 text-muted">
-                主题是数据，不是代码。受限 JSON 设计令牌，可预览、可导出、无 CSS/JS
-                注入。
+                主题是数据，不是代码。受限 JSON 设计令牌，可实时预览、一键复制，
+                无 CSS/JS 注入。
               </p>
             </div>
             <div className="flex items-center gap-2 text-xs text-muted">
-              <span className="eyebrow !text-[10px]">P1 · 2026</span>
+              <span className="eyebrow !text-[10px]">Inkset · 2026</span>
             </div>
           </div>
         </footer>
