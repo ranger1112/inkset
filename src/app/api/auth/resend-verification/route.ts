@@ -27,7 +27,7 @@ export async function POST(req: Request) {
 
   const { email } = parsed.data;
 
-  const limitError = checkForgotAllowed(req, email);
+  const limitError = await checkForgotAllowed(req, email);
   if (limitError) return limitError;
 
   // 与找回密码保持一致：生产环境没有发信能力时明确报错

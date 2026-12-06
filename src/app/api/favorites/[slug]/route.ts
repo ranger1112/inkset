@@ -43,7 +43,7 @@ export async function PUT(
   if (session) {
     actor = { kind: "user", userId: session.user.id };
   } else {
-    const limitError = checkGuestFavoriteAllowed(req);
+    const limitError = await checkGuestFavoriteAllowed(req);
     if (limitError) return limitError;
 
     const existing = await readGuestId();

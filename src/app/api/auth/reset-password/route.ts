@@ -27,7 +27,7 @@ export async function POST(req: Request) {
   const contentTypeError = requireJsonContentType(req.headers);
   if (contentTypeError) return contentTypeError;
 
-  const limitError = checkTokenAttempt(req);
+  const limitError = await checkTokenAttempt(req);
   if (limitError) return limitError;
 
   const bodyResult = await readJsonObjectBody(req, MAX_THEME_JSON_BYTES);
@@ -43,11 +43,11 @@ export async function POST(req: Request) {
 
   const consumed = await consumeAuthToken(parsed.data.token, "reset_password");
   if (!consumed.ok) {
-    recordTokenFailure(req);
+    await recordTokenFailure(req);
     return NextResponse.json({ error: "链接无效或已过期" }, { status: 400 });
   }
 
-  recordTokenSuccess(req);
+  await recordTokenSuccess(req);
 
   const passwordHash = await hashPassword(parsed.data.password);
 

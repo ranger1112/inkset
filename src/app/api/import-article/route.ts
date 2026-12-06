@@ -40,7 +40,7 @@ export async function POST(req: Request) {
   const guard = await requireUser();
   if (!guard.ok) return guard.response;
 
-  const limitError = checkImportAllowed(guard.session.user.id);
+  const limitError = await checkImportAllowed(guard.session.user.id);
   if (limitError) return limitError;
 
   const bodyResult = await readJsonObjectBody(req, MAX_THEME_JSON_BYTES);

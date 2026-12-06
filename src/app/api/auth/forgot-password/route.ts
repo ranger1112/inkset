@@ -27,7 +27,7 @@ export async function POST(req: Request) {
 
   const { email } = parsed.data;
 
-  const limitError = checkForgotAllowed(req, email);
+  const limitError = await checkForgotAllowed(req, email);
   if (limitError) return limitError;
 
   // 生产环境没有发信能力时要明确报错，不要假装成功。

@@ -18,6 +18,7 @@ const MAX_RENDER_BYTES = 256 * 1024;
  * 共享桶会让任何人一次刷爆别人的配额，这是已知的取舍。
  */
 const renderIpLimiter = new QuotaLimiter({
+  namespace: "render-ip",
   maxFailures: 60,
   windowMs: 60_000,
   lockoutMs: 0,
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
 
   const ip = getClientKey(req);
   if (ip) {
-    const decision = renderIpLimiter.consume(`ip:${ip}`);
+    const decision = await renderIpLimiter.consume(`ip:${ip}`);
     if (!decision.allowed) {
       return NextResponse.json(
         { error: "渲染太频繁，请稍后再试" },

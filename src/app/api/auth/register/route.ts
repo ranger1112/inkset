@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   const contentTypeError = requireJsonContentType(req.headers);
   if (contentTypeError) return contentTypeError;
 
-  const limitError = checkRegisterAllowed(req);
+  const limitError = await checkRegisterAllowed(req);
   if (limitError) return limitError;
 
   // 生产环境没有发信能力时明确报错：注册后无法验证邮箱，

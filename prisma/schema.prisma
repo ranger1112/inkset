@@ -85,8 +85,30 @@ model Theme {
   favoriteEntries Favorite[]
 
   @@index([status, createdAt])
-  @@index([downloads])
+  @@index([status, favorites(sort: Desc)])
   @@index([favorites])
+  // 与迁移里的手写索引保持同名，避免 prisma migrate dev 把搜索索引删掉
+  @@index([tags(ops: ArrayOps)], type: Gin, map: "Theme_tags_gin_idx")
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "Theme_name_trgm_idx")
+  @@index([description(ops: raw("gin_trgm_ops"))], type: Gin, map: "Theme_description_trgm_idx")
+}
+
+/**
+ * 共享限流状态。
+ *
+ * 生产环境（多实例）使用；namespace 区分不同限流器，key 存原始业务键的
+ * SHA-256 摘要，避免邮箱 / IP 明文落库。窗口与锁定时间都是 epoch 毫秒。
+ */
+model RateLimitEntry {
+  namespace   String
+  key         String
+  failures    Int      @default(0)
+  windowStart BigInt
+  lockedUntil BigInt   @default(0)
+  updatedAt   DateTime @updatedAt
+
+  @@id([namespace, key])
+  @@index([updatedAt])
 }
 
 model ThemeVersion {

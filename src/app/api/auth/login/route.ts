@@ -45,7 +45,7 @@ export async function POST(req: Request) {
 
   const { email, password } = parsed.data;
 
-  const limitError = checkLoginAllowed(req, email);
+  const limitError = await checkLoginAllowed(req, email);
   if (limitError) return limitError;
 
   const user = await prisma.user.findUnique({
@@ -65,7 +65,7 @@ export async function POST(req: Request) {
   const passwordOk = await verifyPassword(password, storedHash);
 
   if (!user || !user.email || !user.passwordHash || !passwordOk) {
-    const locked = recordLoginFailure(req, email);
+    const locked = await recordLoginFailure(req, email);
     if (locked.length > 0) {
       return rateLimitedResponse(locked[0].retryAfterMs);
     }
@@ -101,7 +101,7 @@ export async function POST(req: Request) {
     );
   }
 
-  recordLoginSuccess(req, email);
+  await recordLoginSuccess(req, email);
 
   // 旧参数哈希在登录成功后静默升级
   if (needsRehash(user.passwordHash)) {

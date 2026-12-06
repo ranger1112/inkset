@@ -17,7 +17,11 @@ import {
   needsRehash,
   verifyPassword,
 } from "../src/lib/auth/password";
-import { FailureLimiter, QuotaLimiter } from "../src/lib/rate-limit";
+import {
+  FailureLimiter,
+  MemoryRateLimitStore,
+  QuotaLimiter,
+} from "../src/lib/rate-limit";
 
 let failures = 0;
 
@@ -197,85 +201,105 @@ async function main() {
   // —— FailureLimiter ——
   let now = 1_000_000;
   const limiter = new FailureLimiter(
-    { maxFailures: 3, windowMs: 10_000, lockoutMs: 30_000 },
+    {
+      namespace: "test-failure",
+      maxFailures: 3,
+      windowMs: 10_000,
+      lockoutMs: 30_000,
+    },
+    new MemoryRateLimitStore(),
     () => now,
   );
 
-  check("初始允许", limiter.check("client").allowed);
-  check("第 1 次失败后仍允许", limiter.recordFailure("client").allowed);
-  check("第 2 次失败后仍允许", limiter.recordFailure("client").allowed);
+  check("初始允许", (await limiter.check("client")).allowed);
+  check("第 1 次失败后仍允许", (await limiter.recordFailure("client")).allowed);
+  check("第 2 次失败后仍允许", (await limiter.recordFailure("client")).allowed);
 
-  const third = limiter.recordFailure("client");
+  const third = await limiter.recordFailure("client");
   check("第 3 次失败触发锁定", !third.allowed);
   if (!third.allowed) {
     check("锁定剩余时间正确", third.retryAfterMs === 30_000);
   }
 
-  const locked = limiter.check("client");
+  const locked = await limiter.check("client");
   check("锁定期内 check 拒绝", !locked.allowed);
   if (!locked.allowed) {
     check("check 返回剩余锁定时间", locked.retryAfterMs === 30_000);
   }
 
   now += 30_000;
-  check("锁定到期后恢复", limiter.check("client").allowed);
-  check("其他客户端不受影响", limiter.check("other").allowed);
+  check("锁定到期后恢复", (await limiter.check("client")).allowed);
+  check("其他客户端不受影响", (await limiter.check("other")).allowed);
 
   now += 1;
-  limiter.recordFailure("sliding");
-  limiter.recordFailure("sliding");
+  await limiter.recordFailure("sliding");
+  await limiter.recordFailure("sliding");
   now += 10_000;
-  limiter.recordFailure("sliding");
-  check("窗口过期后计数从头开始", limiter.recordFailure("sliding").allowed);
-  limiter.recordFailure("sliding");
-  check("新窗口内第 3 次触发锁定", !limiter.recordFailure("sliding").allowed);
+  await limiter.recordFailure("sliding");
+  check("窗口过期后计数从头开始", (await limiter.recordFailure("sliding")).allowed);
+  await limiter.recordFailure("sliding");
+  check("新窗口内第 3 次触发锁定", !(await limiter.recordFailure("sliding")).allowed);
 
-  limiter.recordFailure("success-clear");
-  limiter.recordFailure("success-clear");
-  limiter.recordSuccess("success-clear");
-  check("清除后第 1 次失败仍允许", limiter.recordFailure("success-clear").allowed);
-  check("清除后第 2 次失败仍允许", limiter.recordFailure("success-clear").allowed);
-  check("清除后第 3 次失败触发锁定", !limiter.recordFailure("success-clear").allowed);
+  await limiter.recordFailure("success-clear");
+  await limiter.recordFailure("success-clear");
+  await limiter.recordSuccess("success-clear");
+  check("清除后第 1 次失败仍允许", (await limiter.recordFailure("success-clear")).allowed);
+  check("清除后第 2 次失败仍允许", (await limiter.recordFailure("success-clear")).allowed);
+  check("清除后第 3 次失败触发锁定", !(await limiter.recordFailure("success-clear")).allowed);
 
-  limiter.recordFailure("a");
-  limiter.recordFailure("a");
-  limiter.recordFailure("a");
-  check("a 已锁定", !limiter.check("a").allowed);
-  check("b 仍允许", limiter.check("b").allowed);
+  await limiter.recordFailure("a");
+  await limiter.recordFailure("a");
+  await limiter.recordFailure("a");
+  check("a 已锁定", !(await limiter.check("a")).allowed);
+  check("b 仍允许", (await limiter.check("b")).allowed);
 
   const many = new FailureLimiter(
-    { maxFailures: 2, windowMs: 1000, lockoutMs: 1000 },
+    {
+      namespace: "test-many",
+      maxFailures: 2,
+      windowMs: 1000,
+      lockoutMs: 1000,
+    },
+    new MemoryRateLimitStore(),
     () => now,
   );
-  for (let index = 0; index < 1500; index += 1) many.recordFailure(`key-${index}`);
+  for (let index = 0; index < 1500; index += 1) {
+    await many.recordFailure(`key-${index}`);
+  }
   now += 10_000;
-  check("大量 key 后仍可正常判定", many.check("key-0").allowed);
-  check("锁定过期大量 key 后新失败重新计数", many.recordFailure("fresh").allowed);
+  check("大量 key 后仍可正常判定", (await many.check("key-0")).allowed);
+  check("锁定过期大量 key 后新失败重新计数", (await many.recordFailure("fresh")).allowed);
 
   // —— QuotaLimiter ——
   let quotaNow = 5_000_000;
   const quota = new QuotaLimiter(
-    { maxFailures: 3, windowMs: 60_000, lockoutMs: 0 },
+    {
+      namespace: "test-quota",
+      maxFailures: 3,
+      windowMs: 60_000,
+      lockoutMs: 0,
+    },
+    new MemoryRateLimitStore(),
     () => quotaNow,
   );
 
-  check("配额初始允许", quota.check("q").allowed);
-  check("第 1 次消费允许", quota.consume("q").allowed);
-  check("第 2 次消费允许", quota.consume("q").allowed);
-  check("第 3 次消费允许", quota.consume("q").allowed);
-  check("第 4 次消费拒绝", !quota.consume("q").allowed);
-  check("配额耗尽后 check 拒绝", !quota.check("q").allowed);
+  check("配额初始允许", (await quota.check("q")).allowed);
+  check("第 1 次消费允许", (await quota.consume("q")).allowed);
+  check("第 2 次消费允许", (await quota.consume("q")).allowed);
+  check("第 3 次消费允许", (await quota.consume("q")).allowed);
+  check("第 4 次消费拒绝", !(await quota.consume("q")).allowed);
+  check("配额耗尽后 check 拒绝", !(await quota.check("q")).allowed);
 
-  const denied = quota.check("q");
+  const denied = await quota.check("q");
   if (!denied.allowed) {
     check("配额拒绝带剩余时间", denied.retryAfterMs > 0);
   }
 
   quotaNow += 60_000;
-  check("窗口重置后恢复", quota.check("q").allowed);
-  check("新窗口内可再次消费", quota.consume("q").allowed);
+  check("窗口重置后恢复", (await quota.check("q")).allowed);
+  check("新窗口内可再次消费", (await quota.consume("q")).allowed);
 
-  check("其他 key 不受影响", quota.check("other").allowed);
+  check("其他 key 不受影响", (await quota.check("other")).allowed);
 
   if (failures > 0) {
     console.error(`${failures} 项失败`);
