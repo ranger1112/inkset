@@ -9,6 +9,8 @@
  * 样式兼容问题和 HTML 注入面。
  */
 
+import { logger } from "@/lib/logger";
+
 export type MailInput = {
   to: string;
   subject: string;
@@ -54,12 +56,18 @@ export async function sendMail({ to, subject, text }: MailInput): Promise<void> 
   const smtpUrl = process.env.SMTP_URL;
 
   if (!smtpUrl) {
-    if (process.env.NODE_ENV === "production" && !warnedAboutMissingSmtp) {
-      warnedAboutMissingSmtp = true;
-      console.warn(
-        "[mailer] 未配置 SMTP_URL：邮件不会真正发出，生产环境的注册与找回密码将失效。",
-      );
+    // 生产环境绝不把邮件正文（含验证/重置令牌）打到日志里
+    if (process.env.NODE_ENV === "production") {
+      if (!warnedAboutMissingSmtp) {
+        warnedAboutMissingSmtp = true;
+        logger.warn("mail.smtp_missing", {
+          hint: "未配置 SMTP_URL：邮件不会真正发出，注册与找回密码将失效",
+        });
+      }
+      return;
     }
+
+    // 开发环境把链接打印到控制台，方便无 SMTP 时跑通流程
     console.log(
       [
         "",

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { logger, errorMessage } from "@/lib/logger";
 import { buildLink, sendMail } from "./mailer";
 import { createOpaqueToken, sha256 } from "./tokens";
 
@@ -112,7 +113,9 @@ export async function issueAuthTokenDeferred(
     subject: copy.subject,
     text: [copy.lead, "", url, "", copy.tail].join("\n"),
   }).catch((error: unknown) => {
-    console.error("[auth] 延迟发送邮件失败", error);
+    logger.error("auth.mail.deferred_failed", {
+      message: errorMessage(error),
+    });
   });
 
   return { url, expiresAt };

@@ -5,10 +5,11 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: wechat_themes
     ports:
-      - "5434:5432"
+      # 只绑定本机，避免把 Postgres 直接暴露到公网
+      - "127.0.0.1:5434:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -16,6 +17,44 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  app:
+    build: .
+    container_name: wechat-theme-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # 容器内走 compose 网络，不使用 .env 里给宿主机开发用的 localhost:5434；
+      # 修改 POSTGRES_PASSWORD 会自动反映到连接串；连外部数据库时用 DOCKER_DATABASE_URL 覆盖
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/wechat_themes?schema=public}
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@inkset.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      # 前面有可信反向代理（Nginx / Caddy）时设为 1
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      # 生产/多实例必须用 postgres；memory 只适合单实例
+      RATE_LIMIT_STORE: ${RATE_LIMIT_STORE:-postgres}
+      # 仅本地/CI 调试用：生产部署绝对不要设置这两个变量
+      AUTH_DEBUG_TOKENS: ${AUTH_DEBUG_TOKENS:-}
+      CI_ALLOW_DEBUG_TOKENS: ${CI_ALLOW_DEBUG_TOKENS:-}
+    ports:
+      # 只绑定本机：公网流量必须经过同机反向代理。
+      # 如果反代跑在容器里，请把它接入 compose 网络并删除这条端口映射。
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
 
 volumes:
   pgdata:
