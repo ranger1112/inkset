@@ -1,14 +1,19 @@
 import type { Instrumentation } from "next";
 import { logger, errorMessage } from "@/lib/logger";
-import { rateLimitStoreMode } from "@/lib/rate-limit";
 
 /**
  * 服务启动时做一次部署自检，把「配置错了但还能跑」的情况写进日志：
  * 这些问题不会让进程崩溃，但会让限流 / 邮件 / cookie 悄悄失效。
+ *
+ * instrumentation 会同时被打进 Node 与 Edge 两份包。`rate-limit` 依赖
+ * `node:crypto`（共享限流的 key 摘要），所以只能在确认跑在 Node 运行时
+ * 之后动态导入——静态导入会让 Edge 包报 "Node.js module is loaded"。
  */
-export function register() {
+export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   if (process.env.NODE_ENV !== "production") return;
+
+  const { rateLimitStoreMode } = await import("@/lib/rate-limit");
 
   if (rateLimitStoreMode() === "memory") {
     logger.warn("deployment.rate_limit_store_memory", {
