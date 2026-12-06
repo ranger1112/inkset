@@ -1,21 +1,52 @@
 import { NextResponse } from "next/server";
+import { requireJsonContentType } from "@/lib/auth/csrf";
+import { getClientKey } from "@/lib/request-identity";
+import { QuotaLimiter } from "@/lib/rate-limit";
+import { readJsonObjectBody } from "@/lib/http";
 import { renderMarkdown } from "@/lib/render";
 import { formatZodError, tokensSchema } from "@/lib/theme-schema";
 
+export const dynamic = "force-dynamic";
+
+const MAX_RENDER_BYTES = 256 * 1024;
+
+/**
+ * 渲染接口的兜底限流。
+ *
+ * 排版页已改成客户端直出，这个接口只剩外部调用与 e2e 会打。
+ * 拿不到可信 IP 时（`getClientKey` 返回 null）不按 IP 限流——
+ * 共享桶会让任何人一次刷爆别人的配额，这是已知的取舍。
+ */
+const renderIpLimiter = new QuotaLimiter({
+  maxFailures: 60,
+  windowMs: 60_000,
+  lockoutMs: 0,
+});
+
 export async function POST(req: Request) {
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "请求体不是合法 JSON" }, { status: 400 });
+  const contentTypeError = requireJsonContentType(req.headers);
+  if (contentTypeError) return contentTypeError;
+
+  const ip = getClientKey(req);
+  if (ip) {
+    const decision = renderIpLimiter.consume(`ip:${ip}`);
+    if (!decision.allowed) {
+      return NextResponse.json(
+        { error: "渲染太频繁，请稍后再试" },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(Math.max(1, Math.ceil(decision.retryAfterMs / 1000))),
+          },
+        },
+      );
+    }
   }
 
-  // JSON 可能是 null / 数组 / 字符串，先确认是对象再读字段
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    return NextResponse.json({ error: "请求体必须是 JSON 对象" }, { status: 400 });
-  }
+  const bodyResult = await readJsonObjectBody(req, MAX_RENDER_BYTES);
+  if (!bodyResult.ok) return bodyResult.response;
 
-  const payload = body as {
+  const payload = bodyResult.value as {
     markdown?: unknown;
     tokens?: unknown;
     breaks?: unknown;

@@ -161,7 +161,11 @@ export function WorkspaceClient({
         <div className="mt-8 border border-dashed border-line-strong px-6 py-16 text-center">
           <p className="display text-xl font-bold">还没有投稿</p>
           <p className="mt-2 text-sm leading-6 text-muted">
-            先在主题详情里微调出自己的风格，再从「我的风格」投稿。
+            先在任意主题的
+            <Link href="/" className="mx-1 text-accent underline underline-offset-4">
+              排版页
+            </Link>
+            微调并保存成「我的风格」，再到「我的账号」点击投稿。
           </p>
         </div>
       ) : (
@@ -206,10 +210,16 @@ export function WorkspaceClient({
                         {theme.status === "draft" || theme.status === "rejected" ? (
                           <>
                             <Link
-                              href={`/themes/${theme.slug}`}
+                              href={`/typeset/${theme.slug}`}
                               className="inline-flex min-h-11 items-center border border-line px-3 text-[11px] text-ink-soft transition hover:border-rule hover:text-foreground"
                             >
                               预览
+                            </Link>
+                            <Link
+                              href={`/workspace/${theme.id}/edit`}
+                              className="inline-flex min-h-11 items-center border border-line px-3 text-[11px] text-ink-soft transition hover:border-rule hover:text-foreground"
+                            >
+                              编辑
                             </Link>
                             <button
                               type="button"
@@ -235,7 +245,7 @@ export function WorkspaceClient({
 
                         {theme.status === "published" ? (
                           <Link
-                            href={`/themes/${theme.slug}`}
+                            href={`/typeset/${theme.slug}`}
                             className="inline-flex min-h-11 items-center border border-line px-3 text-[11px] text-ink-soft transition hover:border-rule hover:text-foreground"
                           >
                             查看

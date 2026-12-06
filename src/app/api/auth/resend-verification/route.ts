@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireJsonContentType, sameOriginError } from "@/lib/auth/csrf";
-import { debugUrl } from "@/lib/auth/debug";
+import { debugTokensEnabled, debugUrl } from "@/lib/auth/debug";
 import { forgotPasswordSchema } from "@/lib/auth/email";
+import { isMailerConfigured } from "@/lib/auth/mailer";
 import { checkForgotAllowed } from "@/lib/auth/rate-limits";
 import { issueAuthTokenDeferred } from "@/lib/auth/token-issuance";
 import { MAX_THEME_JSON_BYTES, readJsonObjectBody } from "@/lib/http";
@@ -28,6 +29,14 @@ export async function POST(req: Request) {
 
   const limitError = checkForgotAllowed(req, email);
   if (limitError) return limitError;
+
+  // 与找回密码保持一致：生产环境没有发信能力时明确报错
+  if (process.env.NODE_ENV === "production" && !isMailerConfigured() && !debugTokensEnabled()) {
+    return NextResponse.json(
+      { error: "服务端还没有配置邮件服务，暂时无法重发验证邮件" },
+      { status: 503 },
+    );
+  }
 
   const user = await prisma.user.findUnique({
     where: { email },

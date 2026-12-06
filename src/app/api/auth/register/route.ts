@@ -1,8 +1,9 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { requireJsonContentType, sameOriginError } from "@/lib/auth/csrf";
-import { debugUrl } from "@/lib/auth/debug";
+import { debugTokensEnabled, debugUrl } from "@/lib/auth/debug";
 import { registerSchema } from "@/lib/auth/email";
+import { isMailerConfigured } from "@/lib/auth/mailer";
 import { hashPassword } from "@/lib/auth/password";
 import { checkRegisterAllowed } from "@/lib/auth/rate-limits";
 import { GUEST_COOKIE, guestCookieOptions, readGuestId } from "@/lib/auth/session";
@@ -23,6 +24,15 @@ export async function POST(req: Request) {
 
   const limitError = checkRegisterAllowed(req);
   if (limitError) return limitError;
+
+  // 生产环境没有发信能力时明确报错：注册后无法验证邮箱，
+  // 静默成功只会让用户永远登不进来。
+  if (process.env.NODE_ENV === "production" && !isMailerConfigured() && !debugTokensEnabled()) {
+    return NextResponse.json(
+      { error: "服务端还没有配置邮件服务，暂时无法注册" },
+      { status: 503 },
+    );
+  }
 
   const bodyResult = await readJsonObjectBody(req, MAX_THEME_JSON_BYTES);
   if (!bodyResult.ok) return bodyResult.response;

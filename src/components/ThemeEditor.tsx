@@ -10,12 +10,15 @@ import {
 } from "react";
 import { CheckIcon, ChevronLeftIcon } from "@/components/icons";
 import { adminFetch } from "@/lib/admin-client";
+import { renderMarkdown } from "@/lib/render";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
 import { seedThemes } from "@/lib/themes";
 import {
   CATEGORIES,
   FONT_STACKS,
   LICENSES,
+  formatZodError,
+  tokensSchema,
   type ThemeTokens,
 } from "@/lib/theme-schema";
 import { ThemePreview } from "./ThemePreview";
@@ -103,21 +106,37 @@ function lastLength(value: string, fallback = 18) {
   return Number.isFinite(number) ? number : fallback;
 }
 
-export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string }) {
+/**
+ * 主题编辑器。
+ *
+ * `scope` 决定读写走哪套接口：
+ * - admin：`/api/admin/themes*`，可以做版本检查、下架、JSON 校验
+ * - creator：`/api/workspace/themes*`，只能改自己的草稿 / 被驳回主题，
+ *   保存后可以一键提交审核
+ */
+export function ThemeEditor({
+  mode,
+  themeId,
+  scope = "admin",
+}: {
+  mode: Mode;
+  themeId?: string;
+  scope?: "admin" | "creator";
+}) {
   const router = useRouter();
+  const isCreator = scope === "creator";
+  const basePath = isCreator ? "/api/workspace/themes" : "/api/admin/themes";
   const [meta, setMeta] = useState<Meta>(INITIAL_META);
   const [tokens, setTokens] = useState<ThemeTokens>(() =>
     clone(seedThemes[0].tokens),
   );
   const [status, setStatus] = useState<"draft" | "published">("draft");
   const [markdown, setMarkdown] = useState(SAMPLE_MARKDOWN);
-  const [html, setHtml] = useState("");
   const [jsonText, setJsonText] = useState("");
   const [showJson, setShowJson] = useState(false);
   const [loading, setLoading] = useState(mode === "edit");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [previewError, setPreviewError] = useState("");
   const [notice, setNotice] = useState("");
 
   const payload = useMemo(() => {
@@ -150,7 +169,9 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
     let cancelled = false;
     (async () => {
       try {
-        const response = await adminFetch(`/api/admin/themes/${themeId}`);
+        const response = await fetch(`${basePath}/${themeId}`, {
+          credentials: "same-origin",
+        });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "加载失败");
         if (cancelled) return;
@@ -180,29 +201,29 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
     return () => {
       cancelled = true;
     };
-  }, [mode, themeId]);
+  }, [mode, themeId, basePath]);
 
-  useEffect(() => {
-    if (loading) return;
-    const timer = setTimeout(async () => {
-      try {
-        const response = await fetch("/api/render", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ markdown, tokens, breaks: true }),
-        });
-        const data = await response.json();
-        if (!response.ok) {
-          setPreviewError(JSON.stringify(data.details ?? data.error, null, 2));
-          return;
-        }
-        setPreviewError("");
-        setHtml(data.html);
-      } catch (err) {
-        setPreviewError(err instanceof Error ? err.message : String(err));
-      }
-    }, 260);
-    return () => clearTimeout(timer);
+  // 与排版页一致：渲染是纯函数，直接在客户端算，不走网络
+  const rendered = useMemo(() => {
+    if (loading) return { html: "", error: "" };
+    const parsed = tokensSchema.safeParse(tokens);
+    if (!parsed.success) {
+      return {
+        html: "",
+        error: JSON.stringify(formatZodError(parsed.error), null, 2),
+      };
+    }
+    try {
+      return {
+        html: renderMarkdown(markdown, parsed.data, { mode: "wechat", breaks: true }),
+        error: "",
+      };
+    } catch (err) {
+      return {
+        html: "",
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
   }, [markdown, tokens, loading]);
 
   function updateMeta(key: keyof Meta, value: string) {
@@ -259,19 +280,19 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
       // 「保存草稿」只保存内容，不改变已发布主题的可见状态；
       // 真正下架走单独的 unpublish 接口。
       const statusToSend = nextStatus === "published" ? "published" : status;
-      const body = JSON.stringify({ ...payload, status: statusToSend });
-      const response =
-        mode === "create"
-          ? await adminFetch("/api/admin/themes", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body,
-            })
-          : await adminFetch(`/api/admin/themes/${themeId}`, {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body,
-            });
+      // 创作者接口不接受 status：草稿一律还是草稿，发布走审核流程
+      const body = JSON.stringify(
+        isCreator ? payload : { ...payload, status: statusToSend },
+      );
+      const response = await fetch(
+        mode === "create" ? basePath : `${basePath}/${themeId}`,
+        {
+          method: mode === "create" ? "POST" : "PUT",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body,
+        },
+      );
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         setError(JSON.stringify(data.details ?? data.error, null, 2));
@@ -286,7 +307,11 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
             : "草稿已保存",
       );
       if (mode === "create") {
-        router.replace(`/admin/themes/${data.theme.id}/edit`);
+        router.replace(
+          isCreator
+            ? `/workspace/${data.theme.id}/edit`
+            : `/admin/themes/${data.theme.id}/edit`,
+        );
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -312,6 +337,48 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
       }
       setStatus("draft");
       setNotice("已下架，回到草稿状态");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** 创作者：保存并提交审核（先 PUT 落库，再走 submit 状态机） */
+  async function submitForReview() {
+    if (!themeId) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const saved = await fetch(`${basePath}/${themeId}`, {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const savedData = await saved.json().catch(() => ({}));
+      if (!saved.ok) {
+        setError(JSON.stringify(savedData.details ?? savedData.error, null, 2));
+        return;
+      }
+
+      const submitted = await fetch(`${basePath}/${themeId}/submit`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+      });
+      const submittedData = await submitted.json().catch(() => ({}));
+      if (!submitted.ok) {
+        setError(
+          JSON.stringify(submittedData.details ?? submittedData.error, null, 2),
+        );
+        return;
+      }
+
+      setNotice("已提交审核");
+      router.replace("/workspace");
+      router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -361,7 +428,7 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
 
   if (loading) {
     return (
-      <div className="mx-auto w-full max-w-7xl px-5 py-10">
+      <div className="w-full px-6 py-10 sm:px-10 lg:px-16">
         <div className="skeleton h-4 w-20" />
         <div className="skeleton mt-4 h-9 w-64" />
         <div className="mt-8 grid gap-6 lg:grid-cols-[420px_minmax(0,1fr)]">
@@ -377,7 +444,7 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-5 pb-16 pt-8">
+    <div className="w-full px-6 pb-16 pt-8 sm:px-10 lg:px-16">
       <div className="flex items-center justify-between border-b border-line pb-4">
         <Link
           href="/admin"
@@ -415,39 +482,68 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => save("draft")}
-            disabled={busy}
-            className="border border-line px-4 py-2 text-sm text-ink-soft transition hover:border-rule hover:text-foreground disabled:opacity-50"
-          >
-            保存草稿
-          </button>
-          <button
-            type="button"
-            onClick={() => save("published")}
-            disabled={busy}
-            className="border border-rule bg-foreground px-4 py-2 text-sm font-medium text-background transition hover:bg-accent-strong disabled:opacity-50"
-          >
-            {busy ? "保存中…" : "发布"}
-          </button>
-          {mode === "edit" && status === "published" ? (
-            <button
-              type="button"
-              onClick={unpublish}
-              disabled={busy}
-              className="border border-line px-4 py-2 text-sm text-ink-soft transition hover:border-red-300 hover:text-red-600 disabled:opacity-50"
-            >
-              下架
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={syncJson}
-            className="border border-line px-4 py-2 text-sm text-ink-soft transition hover:border-rule hover:text-foreground"
-          >
-            JSON 模式
-          </button>
+          {isCreator ? (
+            <>
+              <button
+                type="button"
+                onClick={() => save("draft")}
+                disabled={busy}
+                className="border border-line px-4 py-2 text-sm text-ink-soft transition hover:border-rule hover:text-foreground disabled:opacity-50"
+              >
+                保存草稿
+              </button>
+              <button
+                type="button"
+                onClick={submitForReview}
+                disabled={busy}
+                className="border border-rule bg-foreground px-4 py-2 text-sm font-medium text-background transition hover:bg-accent-strong disabled:opacity-50"
+              >
+                {busy ? "提交中…" : "保存并提交审核"}
+              </button>
+              <Link
+                href="/workspace"
+                className="inline-flex min-h-11 items-center px-2 text-sm text-muted transition hover:text-foreground"
+              >
+                返回工作台
+              </Link>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => save("draft")}
+                disabled={busy}
+                className="border border-line px-4 py-2 text-sm text-ink-soft transition hover:border-rule hover:text-foreground disabled:opacity-50"
+              >
+                保存草稿
+              </button>
+              <button
+                type="button"
+                onClick={() => save("published")}
+                disabled={busy}
+                className="border border-rule bg-foreground px-4 py-2 text-sm font-medium text-background transition hover:bg-accent-strong disabled:opacity-50"
+              >
+                {busy ? "保存中…" : "发布"}
+              </button>
+              {mode === "edit" && status === "published" ? (
+                <button
+                  type="button"
+                  onClick={unpublish}
+                  disabled={busy}
+                  className="border border-line px-4 py-2 text-sm text-ink-soft transition hover:border-red-300 hover:text-red-600 disabled:opacity-50"
+                >
+                  下架
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={syncJson}
+                className="border border-line px-4 py-2 text-sm text-ink-soft transition hover:border-rule hover:text-foreground"
+              >
+                JSON 模式
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -459,9 +555,9 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
           {error}
         </pre>
       ) : null}
-      {previewError ? (
+      {rendered.error ? (
         <pre className="mt-3 max-h-40 overflow-auto border border-[#dcc3a0] bg-[#faf1e3] p-4 text-xs leading-6 text-[#8a6423]">
-          {previewError}
+          {rendered.error}
         </pre>
       ) : null}
       {notice ? (
@@ -786,7 +882,7 @@ export function ThemeEditor({ mode, themeId }: { mode: Mode; themeId?: string })
               </p>
               <p className="text-xs text-muted">390px</p>
             </div>
-            <ThemePreview html={html} />
+            <ThemePreview html={rendered.html} />
           </div>
           <p className="mt-3 text-center text-xs text-muted">
             模拟手机阅读宽度 · 不会保存预览内容
