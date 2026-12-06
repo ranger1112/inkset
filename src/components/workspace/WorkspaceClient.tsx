@@ -116,7 +116,7 @@ export function WorkspaceClient({
   const total = themes.length;
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-5 pb-20 pt-10">
+    <div className="w-full px-6 pb-20 pt-10 sm:px-10 lg:px-16">
       <header className="border-b-2 border-rule pb-6">
         <div className="flex items-center gap-3">
           <span className="eyebrow">Workspace · 我的投稿</span>
@@ -131,7 +131,7 @@ export function WorkspaceClient({
         <h1 className="display mt-4 text-[clamp(1.8rem,4.5vw,2.4rem)] font-bold leading-[1.15] tracking-tight">
           投稿工作台
         </h1>
-        <p className="mt-3 text-sm leading-6 text-ink-soft">
+        <p className="mt-3 max-w-prose text-sm leading-6 text-ink-soft">
           共 {total} 个主题。提交后管理员会在审核队列里处理，驳回时会写清理由。
         </p>
       </header>

@@ -94,7 +94,7 @@ export default async function Home({
   const totalDownloads = themes.reduce((sum, theme) => sum + theme.downloads, 0);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-5 pb-20 pt-10">
+    <div className="w-full px-6 pb-20 pt-10 sm:px-10 lg:px-16">
       {/* 刊头 */}
       <section className="border-b-2 border-rule pb-10">
         <div className="flex items-start justify-between gap-6">
@@ -269,7 +269,7 @@ npm run db:seed`}
         </div>
       ) : null}
 
-      <div className="mt-8 grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-8 grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
         {themes.map((theme, index) => (
           <ThemeCard
             key={theme.id}

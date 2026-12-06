@@ -25,7 +25,7 @@ export default async function FavoritesPage() {
   const themes = rows.map((row) => row.theme);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-5 pb-20 pt-10">
+    <div className="w-full px-6 pb-20 pt-10 sm:px-10 lg:px-16">
       <header className="border-b-2 border-rule pb-8">
         <div className="flex items-center gap-3">
           <span className="eyebrow">Favorites · 收藏</span>
@@ -54,7 +54,7 @@ export default async function FavoritesPage() {
           </p>
         </div>
       ) : (
-        <div className="mt-8 grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-8 grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
           {themes.map((theme, index) => (
             <ThemeCard
               key={theme.id}

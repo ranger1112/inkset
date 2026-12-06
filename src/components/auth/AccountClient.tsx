@@ -148,7 +148,7 @@ export function AccountClient({
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-5 pb-20 pt-10">
+    <div className="w-full px-6 pb-20 pt-10 sm:px-10 lg:px-16">
       <header className="border-b-2 border-rule pb-6">
         <div className="flex items-center gap-3">
           <span className="eyebrow">Account · 我的账号</span>
@@ -173,7 +173,7 @@ export function AccountClient({
         <h1 className="display mt-4 text-[clamp(1.9rem,5vw,2.4rem)] font-bold leading-[1.15] tracking-tight">
           {user.name}
         </h1>
-        <p className="mt-3 text-sm leading-6 text-ink-soft">
+        <p className="mt-3 max-w-prose text-sm leading-6 text-ink-soft">
           {user.email}
           {user.role === "admin" ? (
             <span className="ml-2 border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted">
@@ -329,7 +329,7 @@ export function AccountClient({
                 >
                   <span>
                     <span className="display text-base font-bold">{item.name}</span>
-                    <span className="mt-1 block text-xs leading-5 text-muted">
+                    <span className="mt-1 line-clamp-2 block max-w-prose text-xs leading-5 text-muted">
                       {item.description}
                     </span>
                   </span>

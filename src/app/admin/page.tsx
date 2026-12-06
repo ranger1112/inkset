@@ -115,7 +115,7 @@ export default function AdminPage() {
   const totalDownloads = themes.reduce((sum, t) => sum + t.downloads, 0);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-5 pb-16 pt-10">
+    <div className="w-full px-6 pb-16 pt-10 sm:px-10 lg:px-16">
       <div className="border-b-2 border-rule pb-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -123,7 +123,7 @@ export default function AdminPage() {
             <h1 className="display mt-3 text-[clamp(2rem,5vw,2.5rem)] font-bold leading-[1.15] tracking-tight">
               主题管理
             </h1>
-            <p className="mt-3 text-sm text-ink-soft">
+            <p className="mt-3 max-w-prose text-sm text-ink-soft">
               官方主题、草稿和发布状态都在这里。
               {user ? (
                 <span className="ml-2 font-mono text-xs text-muted">

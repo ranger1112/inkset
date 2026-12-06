@@ -93,7 +93,7 @@ export function ReviewQueue({ themes }: { themes: PendingTheme[] }) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-5 pb-20 pt-10">
+    <div className="w-full px-6 pb-20 pt-10 sm:px-10 lg:px-16">
       <div className="flex items-center justify-between border-b border-line pb-3">
         <Link
           href="/admin"
@@ -108,7 +108,7 @@ export function ReviewQueue({ themes }: { themes: PendingTheme[] }) {
         <h1 className="display text-[clamp(1.8rem,4.5vw,2.4rem)] font-bold leading-[1.15] tracking-tight">
           待审主题
         </h1>
-        <p className="mt-3 text-sm leading-6 text-ink-soft">
+        <p className="mt-3 max-w-prose text-sm leading-6 text-ink-soft">
           {themes.length === 0
             ? "队列是空的，暂时没有需要处理的投稿。"
             : `${themes.length} 个主题等待处理，按提交时间从早到晚排列。`}
@@ -156,7 +156,7 @@ export function ReviewQueue({ themes }: { themes: PendingTheme[] }) {
                 </Link>
               </div>
 
-              <p className="mt-3 text-sm leading-6 text-ink-soft">{theme.description}</p>
+              <p className="mt-3 max-w-prose text-sm leading-6 text-ink-soft">{theme.description}</p>
 
               <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1">
                 {theme.tags.map((tag) => (

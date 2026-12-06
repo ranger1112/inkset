@@ -40,7 +40,7 @@ export default async function ThemeDetailPage({
   });
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-5 pb-20 pt-8">
+    <div className="w-full px-6 pb-20 pt-8 sm:px-10 lg:px-16">
       <div className="flex items-center justify-between border-b border-line pb-4">
         <Link
           href="/"
@@ -70,7 +70,7 @@ export default async function ThemeDetailPage({
             <h1 className="display mt-4 text-[clamp(1.9rem,5.5vw,2.5rem)] font-bold leading-[1.15] tracking-tight">
               {theme.name}
             </h1>
-            <p className="mt-4 text-sm leading-7 text-ink-soft">
+            <p className="mt-4 max-w-prose text-sm leading-7 text-ink-soft">
               {theme.description}
             </p>
           </header>

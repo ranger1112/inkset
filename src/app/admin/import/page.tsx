@@ -110,7 +110,7 @@ export default function ImportArticlePage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-5 pb-20 pt-8">
+    <div className="w-full px-6 pb-20 pt-8 sm:px-10 lg:px-16">
       <div className="flex items-center justify-between border-b border-line pb-4">
         <Link
           href="/admin"
