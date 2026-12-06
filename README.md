@@ -1,6 +1,6 @@
 # Inkset · 公众号主题库
 
-[![CI](https://github.com/ranger1112/wechat-theme-gallery/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ranger1112/wechat-theme-gallery/actions/workflows/ci.yml)
+[![CI](https://github.com/ranger1112/inkset/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ranger1112/inkset/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 公众号排版主题的浏览、预览、创作平台。主题是**受限 JSON 设计令牌**，不是 CSS/JS——安全、可预览、可导出。
@@ -9,10 +9,10 @@
 
 ## 能干什么
 
-- 画廊：搜索、标签筛选、按最新 / 下载 / 收藏排序、分页
+- 画廊：搜索、标签筛选、按最新 / 收藏排序、分页
 - **收藏**：匿名也能收藏，登录后自动并入账号；/favorites 集中查看
 - **创作者主页**：/u/[handle] 展示某位作者的全部已发布主题与统计
-- 主题详情：390px 手机宽度预览 + JSON 下载
+- 点主题卡片直接进排版页，没有中间详情页
 - **主题排版工作台**：从任意主题进入，左写 Markdown、右实时预览，还能微调字体 / 字号 / 行高 / 颜色
 - **风格保存**：微调结果存成自己的私有风格，随时继续编辑；想公开再投稿
 - **投稿与审核**：创作者提交 → 管理员在审核队列通过或驳回（必填理由）
@@ -44,7 +44,7 @@ npm run dev
 
 ## 排版、微调与投稿
 
-`/typeset/[slug]`（从主题详情页的「使用排版」进入）：左边写 Markdown，右边 390px 实时预览，最右是主题细节面板。面板里能调正文的字体 / 字号 / 行高 / 颜色、h2 的字号字重、段落间距、链接与引用配色。**所有输入都要过协议白名单**——字体只有 4 个预置栈，颜色只接受结构化写法，不存在任意 CSS 的口子。
+`/typeset/[slug]`（画廊里点任意主题卡片直达）：左边写 Markdown，中间 390px 实时预览（客户端直出，无网络往返），右边是主题细节面板。面板里能调正文的字体 / 字号 / 行高 / 颜色、标题字号字重、段间距、链接 / 引用 / 代码块配色，代码块还能选 Mac 窗口外框与语法高亮。**所有输入都要过协议白名单**——字体只有 4 个预置栈，颜色只接受结构化写法，不存在任意 CSS 的口子。
 
 调好的风格可以存成「我的风格」（`UserVariant`），在 `/account` 里继续编辑或删除。未登录也能排版和微调，结果暂存在本机；保存时才要求登录。
 
