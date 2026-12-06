@@ -228,6 +228,17 @@ export function TypesetWorkspace({
   // ── 草稿自动保存 ──────────────────────────────────────
   const dirtyMarkdown = markdown !== savedMarkdown;
 
+  const saveLabel =
+    saveState === "saving"
+      ? "保存中…"
+      : saveState === "error"
+        ? "保存失败"
+        : dirtyMarkdown
+          ? "未保存"
+          : saveState === "saved" && savedAt
+            ? `已保存 ${formatClock(savedAt)}`
+            : "自动保存";
+
   /**
    * 把当前内容落到服务端。
    *
@@ -318,6 +329,23 @@ export function TypesetWorkspace({
 
     return () => clearTimeout(timer);
   }, [markdown, dirtyMarkdown, user, theme.slug, draftId]);
+
+  // Ctrl/Cmd + S 立即保存：写作的人会本能按这个组合
+  useEffect(() => {
+    if (!user) return;
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") {
+        return;
+      }
+      // 拦住浏览器的「另存为网页」
+      event.preventDefault();
+      void persistRef.current(theme.slug);
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [user, theme.slug]);
 
   /** 换主题：先把内容存到新主题名下，再跳转 */
   async function switchTheme(nextSlug: string) {
@@ -475,17 +503,28 @@ export function TypesetWorkspace({
           <div className="flex items-center gap-3 font-mono text-[11px] text-muted">
             <span className="hidden sm:inline">{words} 字</span>
             {user ? (
-              <span
-                title={draftError || undefined}
-                className={saveState === "error" ? "text-red-600" : "text-muted"}
-              >
-                {saveState === "saving"
-                  ? "保存中…"
-                  : saveState === "error"
-                    ? "保存失败"
-                    : saveState === "saved" && savedAt
-                      ? `已保存 ${formatClock(savedAt)}`
-                      : "自动保存"}
+              <span className="flex items-center gap-2">
+                <span
+                  title={draftError || undefined}
+                  className={
+                    saveState === "error"
+                      ? "text-red-600"
+                      : dirtyMarkdown
+                        ? "text-[#8a6423]"
+                        : "text-muted"
+                  }
+                >
+                  {saveLabel}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void persistDraft(theme.slug)}
+                  disabled={saveState === "saving" || !dirtyMarkdown}
+                  title="保存草稿（Ctrl/Cmd + S）"
+                  className="h-9 shrink-0 border border-line px-2.5 text-[11px] text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
+                >
+                  保存
+                </button>
               </span>
             ) : (
               <Link
