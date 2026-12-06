@@ -8,11 +8,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "check": "tsx scripts/check-themes.ts && tsx scripts/check-render.ts && tsx scripts/check-query-params.ts && tsx scripts/check-auth.ts && tsx scripts/check-import.ts",
+    "check": "tsx scripts/check-themes.ts && tsx scripts/check-render.ts && tsx scripts/check-query-params.ts && tsx scripts/check-auth.ts && tsx scripts/check-import.ts && tsx scripts/check-editor.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
+    "db:repair-favorites": "tsx scripts/repair-favorite-counts.ts",
+    "db:cleanup-auth": "tsx scripts/cleanup-expired-auth.ts",
     "db:studio": "prisma studio"
   },
   "prisma": {

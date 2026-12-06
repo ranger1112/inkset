@@ -3,12 +3,16 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ClipboardButton } from "@/components/ClipboardButton";
+import { ThemeFavoriteButton } from "@/components/ThemeFavoriteButton";
 import { ThemePreview } from "@/components/ThemePreview";
 import { TokenEditor } from "@/components/typeset/TokenEditor";
 import { useColumnResize } from "@/components/typeset/useColumnResize";
 import { ChevronLeftIcon } from "@/components/icons";
+import { renderMarkdown } from "@/lib/render";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
-import type { ThemeTokens } from "@/lib/theme-schema";
+import { stableStringify } from "@/lib/stable-json";
+import { countWords } from "@/lib/word-count";
+import { tokensSchema, type ThemeTokens } from "@/lib/theme-schema";
 
 const STORAGE_MARKDOWN = "inkset:studio-markdown";
 const STORAGE_VARIANT = "inkset:typeset-variant";
@@ -16,6 +20,10 @@ const STORAGE_VARIANT = "inkset:typeset-variant";
 type BaseTheme = {
   slug: string;
   name: string;
+  status: string;
+  ownerName: string;
+  ownerHandle: string | null;
+  favorites: number;
   tokens: ThemeTokens;
 };
 
@@ -25,22 +33,56 @@ type InitialVariant = {
   tokens: ThemeTokens;
 };
 
+const STATUS_LABEL: Record<string, string> = {
+  draft: "草稿",
+  pending: "待审核",
+  published: "已发布",
+  rejected: "已驳回",
+  taken_down: "已下架",
+};
+
+const STATUS_STYLE: Record<string, string> = {
+  draft: "bg-[#f4ecdc] text-[#8a6423]",
+  pending: "bg-[#e5edf9] text-[#315d9a]",
+  rejected: "bg-[#f7e4e2] text-[#9a3b33]",
+  taken_down: "bg-[#eee9e2] text-[#6b645c]",
+};
+
+/** localStorage 在隐私模式 / 禁用 cookie 时会直接抛错，统一包一层 */
+function readStorage(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string | null) {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch {
+    // 写不进去不影响使用
+  }
+}
+
 export function TypesetWorkspace({
   theme,
+  initialFavorited,
   initialMarkdown,
   variant,
   user,
 }: {
   theme: BaseTheme;
+  initialFavorited: boolean;
   initialMarkdown: string;
   variant: InitialVariant | null;
   user: { id: string; name: string } | null;
 }) {
   const [markdown, setMarkdown] = useState(initialMarkdown);
+  // 当前正在编辑的风格。保存成功后要回写 id，否则再点保存会重复建副本。
+  const [activeVariant, setActiveVariant] = useState<InitialVariant | null>(variant);
   const [tokens, setTokens] = useState<ThemeTokens>(variant?.tokens ?? theme.tokens);
-  const [html, setHtml] = useState("");
-  const [renderError, setRenderError] = useState("");
-  const [rendering, setRendering] = useState(false);
   const [restored, setRestored] = useState(false);
 
   const [saving, setSaving] = useState(false);
@@ -61,15 +103,19 @@ export function TypesetWorkspace({
     if (restoredRef.current) return;
     restoredRef.current = true;
 
-    const saved = window.localStorage.getItem(STORAGE_MARKDOWN);
-    const savedVariant = window.localStorage.getItem(STORAGE_VARIANT);
+    const saved = readStorage(STORAGE_MARKDOWN);
+    const savedVariant = readStorage(STORAGE_VARIANT);
     if (!saved && !savedVariant) return;
 
     queueMicrotask(() => {
       if (saved) setMarkdown(saved);
+      // 已经带着服务端风格进来时，本地缓存不该覆盖它
       if (savedVariant && !variant) {
         try {
-          const parsed = JSON.parse(savedVariant) as { slug?: string; tokens?: ThemeTokens };
+          const parsed = JSON.parse(savedVariant) as {
+            slug?: string;
+            tokens?: ThemeTokens;
+          };
           if (parsed.slug === theme.slug && parsed.tokens) setTokens(parsed.tokens);
         } catch {
           // 损坏的本地缓存直接忽略
@@ -80,68 +126,56 @@ export function TypesetWorkspace({
   }, [theme.slug, variant]);
 
   useEffect(() => {
-    window.localStorage.setItem(STORAGE_MARKDOWN, markdown);
+    writeStorage(STORAGE_MARKDOWN, markdown);
   }, [markdown]);
 
-  // 微调结果同时存本地：未登录用户下次回来还能接着调
+  // 微调结果同时存本地：未登录用户下次回来还能接着调。
+  // 基准是「当前风格的 tokens」而不是「原主题 tokens」——
+  // 打开已保存风格时不该立刻被判成脏，也不该覆盖掉本地缓存。
+  const baseTokens = activeVariant?.tokens ?? theme.tokens;
+  const dirty = useMemo(
+    () => stableStringify(tokens) !== stableStringify(baseTokens),
+    [tokens, baseTokens],
+  );
+
   useEffect(() => {
-    if (tokens === theme.tokens) {
-      window.localStorage.removeItem(STORAGE_VARIANT);
+    if (!dirty) {
+      writeStorage(STORAGE_VARIANT, null);
       return;
     }
-    window.localStorage.setItem(
+    writeStorage(
       STORAGE_VARIANT,
       JSON.stringify({ slug: theme.slug, tokens }),
     );
-  }, [tokens, theme.tokens, theme.slug]);
+  }, [dirty, tokens, theme.slug]);
 
-  // 防抖渲染
-  useEffect(() => {
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      if (cancelled) return;
-      setRendering(true);
-      try {
-        const response = await fetch("/api/render", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ markdown, tokens, breaks: true }),
-        });
-        const data = await response.json().catch(() => ({}));
-        if (cancelled) return;
-
-        if (!response.ok) {
-          setRenderError(
-            typeof data.error === "string" ? data.error : "渲染失败",
-          );
-          return;
-        }
-        setRenderError("");
-        setHtml(data.html);
-      } catch (error) {
-        if (!cancelled) {
-          setRenderError(error instanceof Error ? error.message : String(error));
-        }
-      } finally {
-        if (!cancelled) setRendering(false);
-      }
-    }, 260);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
+  // 客户端直接渲染：renderMarkdown 是纯函数（marked + tokens，不碰 DB），
+  // 没必要每次都发一轮 POST。敲字与拉色板都是 0ms 同步反馈，
+  // 也不再需要「渲染中…」这类网络态。
+  const rendered = useMemo(() => {
+    const parsed = tokensSchema.safeParse(tokens);
+    if (!parsed.success) {
+      return {
+        html: "",
+        error: "主题 tokens 不合法，请检查当前微调值",
+      };
+    }
+    try {
+      return {
+        html: renderMarkdown(markdown, parsed.data, { mode: "wechat", breaks: true }),
+        error: "",
+      };
+    } catch (error) {
+      return {
+        html: "",
+        error: error instanceof Error ? error.message : "渲染失败",
+      };
+    }
   }, [markdown, tokens]);
 
-  const words = useMemo(() => {
-    const plain = markdown
-      .replace(/```[\s\S]*?```/g, "")
-      .replace(/[#>*_`~\-|]/g, " ")
-      .trim();
-    return plain ? plain.split(/\s+/).length : 0;
-  }, [markdown]);
+  const html = rendered.html;
+  const words = useMemo(() => countWords(markdown), [markdown]);
 
-  const dirty = tokens !== theme.tokens;
 
   async function save(mode: "create" | "update") {
     setSaving(true);
@@ -151,8 +185,8 @@ export function TypesetWorkspace({
     try {
       const payload = { name: variantName.trim(), baseSlug: theme.slug, tokens };
       const response =
-        mode === "update" && variant
-          ? await fetch(`/api/variants/${variant.id}`, {
+        mode === "update" && activeVariant
+          ? await fetch(`/api/variants/${activeVariant.id}`, {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(payload),
@@ -178,9 +212,28 @@ export function TypesetWorkspace({
         return;
       }
 
-      setSaveNotice(
-        mode === "update" ? "已更新到「我的风格」" : "已保存到「我的风格」",
-      );
+      if (mode === "update" && activeVariant) {
+        // 更新后本地基准同步到刚保存的 tokens，脏标记应立即归零
+        setActiveVariant({ ...activeVariant, name: payload.name, tokens });
+        setSaveNotice("已更新到「我的风格」");
+      } else {
+        const created: InitialVariant = {
+          id: typeof data.id === "string" ? data.id : "",
+          name: payload.name,
+          tokens,
+        };
+        setActiveVariant(created.id ? created : null);
+        // 地址栏跟上，刷新后还能落回同一个风格；不触发重新渲染
+        if (created.id && typeof window !== "undefined") {
+          window.history.replaceState(
+            null,
+            "",
+            `/typeset/${theme.slug}?variant=${created.id}`,
+          );
+        }
+        setSaveNotice("已保存到「我的风格」");
+      }
+
       setNameDialogOpen(false);
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : String(error));
@@ -199,35 +252,59 @@ export function TypesetWorkspace({
   }
 
   return (
-    // 整页占满视口、自身不滚动；滚动交给三栏各自处理。
-    // 用 flex-1 + min-h-0 让外壳吃掉 <main> 的剩余高度，
-    // 不写死 100dvh——否则会漏算根布局的 header 和 footer。
-    // 显式算高度：视口 − 根布局 header(64px) − footer(约 166px)。
-    // 不用 flex 链是因为 main 没有确定高度，min-h-0 只会让内容撑开。
-    // 排版页是工作台场景，不需要页脚，因此这里把它挤出视口。
-    <div className="typeset-shell flex h-[calc(100dvh-65px)] flex-col">
+    // 桌面端整页占满视口、自身不滚动，滚动交给三栏各自处理；
+    // 小屏（< lg）退回整页自然滚动，否则三栏会被压进一行高度里坍塌。
+    <div className="typeset-shell flex flex-col lg:h-[calc(100dvh-65px)]">
       {/* 顶栏：一条扁平的工具栏，不再占掉半屏 */}
       <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-5 py-2.5">
         <div className="flex min-w-0 items-center gap-3">
           <Link
-            href={`/themes/${theme.slug}`}
+            href="/"
             className="inline-flex min-h-9 shrink-0 items-center gap-1.5 pr-1 text-xs text-ink-soft transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             <ChevronLeftIcon className="h-3.5 w-3.5" />
-            返回主题
+            返回画廊
           </Link>
           <span className="h-4 w-px shrink-0 bg-line" />
           <h1 className="display truncate text-base font-bold tracking-tight">
             {theme.name}
           </h1>
-          <span className="eyebrow hidden shrink-0 sm:inline">排版</span>
+          {theme.status !== "published" ? (
+            <span
+              className={`hidden shrink-0 px-2 py-0.5 text-[10px] sm:inline ${
+                STATUS_STYLE[theme.status] ?? "bg-[#eee9e2] text-[#6b645c]"
+              }`}
+            >
+              {STATUS_LABEL[theme.status] ?? theme.status}
+            </span>
+          ) : null}
+          <span className="hidden shrink-0 text-[10px] text-muted md:inline">
+            {theme.ownerHandle ? (
+              <Link
+                href={`/u/${theme.ownerHandle}`}
+                className="transition hover:text-accent"
+              >
+                {theme.ownerName}
+              </Link>
+            ) : (
+              theme.ownerName
+            )}
+          </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-3 font-mono text-[11px] text-muted">
-          <span className="hidden sm:inline">{words} 字</span>
-          <span className={rendering ? "text-accent" : ""}>
-            {rendering ? "渲染中…" : "已同步"}
-          </span>
+        <div className="flex shrink-0 items-center gap-3">
+          {theme.status === "published" ? (
+            <ThemeFavoriteButton
+              slug={theme.slug}
+              initialCount={theme.favorites}
+              initialFavorited={initialFavorited}
+              variant="compact"
+            />
+          ) : null}
+          <div className="flex items-center gap-3 font-mono text-[11px] text-muted">
+            <span className="hidden sm:inline">{words} 字</span>
+            <span className="text-muted">实时预览</span>
+          </div>
         </div>
       </div>
 
@@ -238,7 +315,7 @@ export function TypesetWorkspace({
        */}
       <div
         ref={gridRef}
-        className="typeset-grid grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)]"
+        className="typeset-grid grid min-h-0 flex-1 grid-cols-1 lg:grid-rows-[minmax(0,1fr)]"
         style={
           {
             "--col-preview": `${widths.preview}px`,
@@ -246,7 +323,7 @@ export function TypesetWorkspace({
           } as React.CSSProperties
         }
       >
-        {/* 编辑区：占满整栏高度，textarea 吃掉剩余空间 */}
+        {/* 编辑区：桌面端占满整栏高度，textarea 吃掉剩余空间 */}
         <div className="flex min-h-0 min-w-0 flex-col">
           <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2">
             <span className="eyebrow">Markdown</span>
@@ -260,11 +337,11 @@ export function TypesetWorkspace({
             onChange={(event) => setMarkdown(event.target.value)}
             spellCheck={false}
             aria-label="Markdown 正文"
-            className="min-h-0 w-full flex-1 resize-none bg-card p-4 font-mono text-[13px] leading-6 outline-none transition focus:border-accent"
+            className="min-h-[340px] w-full flex-1 resize-none bg-card p-4 font-mono text-[13px] leading-6 outline-none transition focus:border-accent lg:min-h-0"
           />
 
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-4 py-2.5">
-            <ClipboardButton html={html} disabled={rendering} />
+            <ClipboardButton html={html} />
             <button
               type="button"
               onClick={() => setMarkdown(SAMPLE_MARKDOWN)}
@@ -281,12 +358,12 @@ export function TypesetWorkspace({
             </button>
           </div>
 
-          {renderError ? (
+          {rendered.error ? (
             <p
               role="alert"
               className="shrink-0 border-t border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700"
             >
-              {renderError}
+              {rendered.error}
             </p>
           ) : null}
         </div>
@@ -307,7 +384,7 @@ export function TypesetWorkspace({
         </div>
 
         {/* 预览：独立滚动，改值后往上翻也能看到 */}
-        <div className="flex min-h-0 flex-col">
+        <div className="flex min-h-0 flex-col border-t border-line lg:border-t-0">
           <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2">
             <span className="eyebrow">实样预览</span>
             <span className="eyebrow">{dirty ? "已微调" : "原始"}</span>
@@ -316,8 +393,8 @@ export function TypesetWorkspace({
             {html ? (
               <ThemePreview html={html} />
             ) : (
-              <div className="mx-auto flex h-full min-h-[320px] w-full max-w-[390px] items-center justify-center bg-white text-xs text-muted">
-                {renderError ? "渲染失败" : "渲染中…"}
+              <div className="mx-auto flex h-full min-h-[360px] w-full max-w-[390px] items-center justify-center bg-white text-xs text-muted">
+                {rendered.error ? "渲染失败" : "渲染中…"}
               </div>
             )}
           </div>
@@ -339,12 +416,12 @@ export function TypesetWorkspace({
         </div>
 
         {/* 微调面板：整栏独立滚动，不再被 560px 截断 */}
-        <div className="flex min-h-0 min-w-0 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-col border-t border-line lg:border-t-0">
           <div className="min-h-0 flex-1 overflow-y-auto">
             <TokenEditor
               tokens={tokens}
               onChange={setTokens}
-              onReset={() => setTokens(theme.tokens)}
+              onReset={() => setTokens(baseTokens)}
               dirty={dirty}
             />
           </div>
@@ -357,7 +434,7 @@ export function TypesetWorkspace({
                 disabled={saving}
                 className="h-10 w-full border border-rule bg-foreground text-sm font-medium text-background transition hover:bg-accent-strong disabled:opacity-60"
               >
-                {variant ? "保存到我的风格" : "存成我的风格"}
+                {activeVariant ? "保存到我的风格" : "存成我的风格"}
               </button>
             ) : (
               <Link
@@ -372,7 +449,8 @@ export function TypesetWorkspace({
             </p>
           </div>
 
-          {saveError ? (
+          {/* 保存失败只在弹窗里展示；弹窗关闭时用一个不显眼的提示兜底 */}
+          {!nameDialogOpen && saveError ? (
             <p
               role="alert"
               className="mt-3 border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
@@ -408,19 +486,47 @@ export function TypesetWorkspace({
               maxLength={60}
               className="mt-4 h-10 w-full border border-line bg-background px-3 text-sm outline-none focus:border-accent"
             />
-            <div className="mt-4 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => save(variant ? "update" : "create")}
-                disabled={saving || !variantName.trim()}
-                className="h-10 flex-1 border border-rule bg-foreground text-sm font-medium text-background transition hover:bg-accent-strong disabled:opacity-60"
+
+            {/* 错误必须在弹窗内部可见——渲染在遮罩外面会被完全盖住 */}
+            {saveError ? (
+              <p
+                role="alert"
+                className="mt-3 border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
               >
-                {saving ? "保存中…" : "保存"}
-              </button>
+                {saveError}
+              </p>
+            ) : null}
+
+            <div className="mt-4 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setNameDialogOpen(false)}
-                className="h-10 border border-line px-4 text-sm text-ink-soft transition hover:border-rule hover:text-foreground"
+                onClick={() => save(activeVariant ? "update" : "create")}
+                disabled={saving || !variantName.trim()}
+                className="h-10 flex-1 border border-rule bg-foreground px-3 text-sm font-medium text-background transition hover:bg-accent-strong disabled:opacity-60"
+              >
+                {saving
+                  ? "保存中…"
+                  : activeVariant
+                    ? "更新当前风格"
+                    : "保存"}
+              </button>
+              {activeVariant ? (
+                <button
+                  type="button"
+                  onClick={() => save("create")}
+                  disabled={saving || !variantName.trim()}
+                  className="h-10 border border-line px-3 text-sm text-ink-soft transition hover:border-rule hover:text-foreground disabled:opacity-60"
+                >
+                  另存为新风格
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  setNameDialogOpen(false);
+                  setSaveError("");
+                }}
+                className="h-10 border border-line px-3 text-sm text-ink-soft transition hover:border-rule hover:text-foreground"
               >
                 取消
               </button>

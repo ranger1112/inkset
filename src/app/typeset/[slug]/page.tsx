@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { TypesetWorkspace } from "@/components/typeset/TypesetWorkspace";
-import { getSession } from "@/lib/auth/session";
+import { getSession, readGuestId } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
 import { parseTokensSafe } from "@/lib/theme-presentation";
@@ -8,14 +8,35 @@ import { parseVariantTokens } from "@/lib/variants";
 
 export const dynamic = "force-dynamic";
 
+/** 主题可以被谁看到：已发布对所有人开放；草稿 / 待审 / 驳回 / 下架只有作者本人和管理员能看 */
+function canViewTheme(
+  theme: { status: string; ownerId: string },
+  viewer: { id: string; role: string } | null,
+): boolean {
+  if (theme.status === "published") return true;
+  if (!viewer) return false;
+  return viewer.role === "admin" || viewer.id === theme.ownerId;
+}
+
+const THEME_SELECT = {
+  id: true,
+  slug: true,
+  name: true,
+  status: true,
+  ownerId: true,
+  favorites: true,
+  tokens: true,
+  owner: { select: { name: true, handle: true } },
+} as const;
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const theme = await prisma.theme.findFirst({
-    where: { slug, status: "published" },
+  const theme = await prisma.theme.findUnique({
+    where: { slug },
     select: { name: true },
   });
 
@@ -34,18 +55,48 @@ export default async function TypesetPage({
   const { slug } = await params;
   const { variant: variantId } = await searchParams;
 
-  const theme = await prisma.theme.findFirst({
-    where: { slug, status: "published" },
-    select: { slug: true, name: true, tokens: true },
+  const theme = await prisma.theme.findUnique({
+    where: { slug },
+    select: THEME_SELECT,
   });
 
   if (!theme) notFound();
 
   const session = await getSession();
+  const viewer = session ? { id: session.user.id, role: session.user.role } : null;
+
+  // 非发布主题只对作者与管理员开放；其余情况一律当作不存在
+  if (!canViewTheme(theme, viewer)) notFound();
+
+  // 收藏态在服务端直出：客户端不再需要额外请求，也不会出现首帧未收藏的闪烁
+  let initialFavorited = false;
+  if (theme.status === "published") {
+    if (session) {
+      initialFavorited = Boolean(
+        await prisma.favorite.findUnique({
+          where: { userId_themeId: { userId: session.user.id, themeId: theme.id } },
+          select: { id: true },
+        }),
+      );
+    } else {
+      const guestId = await readGuestId();
+      if (guestId) {
+        initialFavorited = Boolean(
+          await prisma.favorite.findUnique({
+            where: { guestId_themeId: { guestId, themeId: theme.id } },
+            select: { id: true },
+          }),
+        );
+      }
+    }
+  }
 
   // 带 ?variant=<id> 时预加载用户自己的风格；归属不符就当作没有
-  let initialVariant: { id: string; name: string; tokens: ReturnType<typeof parseTokensSafe> } | null =
-    null;
+  let initialVariant: {
+    id: string;
+    name: string;
+    tokens: ReturnType<typeof parseTokensSafe>;
+  } | null = null;
 
   if (variantId && session) {
     const row = await prisma.userVariant.findFirst({
@@ -66,8 +117,13 @@ export default async function TypesetPage({
       theme={{
         slug: theme.slug,
         name: theme.name,
+        status: theme.status,
+        ownerName: theme.owner.name,
+        ownerHandle: theme.owner.handle,
+        favorites: theme.favorites,
         tokens: parseTokensSafe(theme.tokens),
       }}
+      initialFavorited={initialFavorited}
       initialMarkdown={SAMPLE_MARKDOWN}
       variant={initialVariant}
       user={session ? { id: session.user.id, name: session.user.name } : null}

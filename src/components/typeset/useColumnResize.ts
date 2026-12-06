@@ -67,6 +67,40 @@ export function useColumnResize(containerRef: React.RefObject<HTMLDivElement | n
     return () => cancelAnimationFrame(frame);
   }, []);
 
+  // 窗口缩窄时把两栏压回可用范围：宽屏存下的值可能在窄窗口里
+  // 把编辑区挤到负数宽。用 ResizeObserver 而不是 window.resize，
+  // 侧边栏/缩放等布局变化同样能覆盖到。
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(() => {
+      const total = node.clientWidth;
+      if (total <= 0) return;
+
+      setWidths((prev) => {
+        // 编辑区下限 + 两条分隔线（只在 lg+ 存在）
+        const available = total - MIN.editor - 10;
+        if (available <= 0) return prev;
+
+        let { preview, tokens } = prev;
+        const overflow = preview + tokens - available;
+        if (overflow <= 0) return prev;
+
+        // 先压预览，压到下限后再压微调栏
+        const previewCut = Math.min(overflow, Math.max(0, preview - MIN.preview));
+        preview -= previewCut;
+        tokens = Math.max(MIN.tokens, tokens - (overflow - previewCut));
+
+        if (preview === prev.preview && tokens === prev.tokens) return prev;
+        return { ...prev, preview, tokens };
+      });
+    });
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [containerRef]);
+
   // 宽度变化后写回本地（拖拽结束和挂载读入都会触发，幂等）
   const persist = useCallback((next: ColumnWidths) => {
     try {

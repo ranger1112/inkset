@@ -1,18 +1,9 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { stableStringify } from "./stable-json";
 
-/** 稳定的 JSON 序列化：键排序后再比较，避免键序不同导致误判。 */
-export function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) {
-    return `[${value.map(stableStringify).join(",")}]`;
-  }
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, item]) => item !== undefined)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, item]) => `${JSON.stringify(key)}:${stableStringify(item)}`);
-  return `{${entries.join(",")}}`;
-}
+// 稳定 JSON 序列化是纯函数，单独放在 stable-json.ts，客户端也能引用
+export { stableStringify };
 
 export type VersionCheck =
   | { ok: true; exists: boolean }

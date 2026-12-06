@@ -1,5 +1,11 @@
 "use client";
 
+import { useState } from "react";
+import {
+  formatBoxSpacing,
+  parseBoxSpacing,
+  type BoxSpacing,
+} from "@/lib/box-spacing";
 import type { ThemeTokens } from "@/lib/theme-schema";
 
 /**
@@ -21,6 +27,13 @@ const FONT_STACKS = [
 ];
 
 const FONT_WEIGHTS = ["normal", "bold", "500", "600", "700", "800", "900"];
+
+const DEFAULT_PARAGRAPH_MARGIN: BoxSpacing = {
+  top: "0",
+  right: "0",
+  bottom: "16px",
+  left: "0",
+};
 
 type Props = {
   tokens: ThemeTokens;
@@ -87,7 +100,24 @@ function LengthInput({
   onChange: (next: string) => void;
   units?: string[];
 }) {
-  const { number, unit } = splitLength(value, "16px");
+  const parsed = splitLength(value, "16px");
+  const [unit, setUnit] = useState(parsed.unit);
+  // 输入框用本地字符串承接：删空时不强行回填 16，用户才能重输
+  const [draft, setDraft] = useState(parsed.number);
+
+  // 外部值变化（例如「恢复原样」）时同步回本地。
+  // 用「渲染期对比上一次 prop」的官方模式，而不是在 effect 里 setState——
+  // 后者会触发级联渲染，也被 lint 规则拦。
+  const [syncedValue, setSyncedValue] = useState(value);
+  if (value !== syncedValue) {
+    const next = splitLength(value, "16px");
+    setSyncedValue(value);
+    // 本地正在输入空值时不要覆盖用户的手动清空
+    if (draft !== "") {
+      setDraft(next.number);
+      setUnit(next.unit);
+    }
+  }
 
   return (
     <label className="block">
@@ -95,18 +125,34 @@ function LengthInput({
       <div className="flex border border-line bg-background">
         <input
           type="number"
-          value={number}
-          onChange={(event) => onChange(`${event.target.value}${unit}`)}
+          value={draft}
+          onChange={(event) => {
+            const next = event.target.value;
+            setDraft(next);
+            // 空串不提交，等失焦时再恢复
+            if (next !== "") onChange(`${next}${unit}`);
+          }}
+          onBlur={() => {
+            if (draft === "") {
+              const fallback = splitLength(value, "16px").number;
+              setDraft(fallback);
+              onChange(`${fallback}${unit}`);
+            }
+          }}
           className="h-10 min-w-0 flex-1 bg-transparent px-2 font-mono text-[11px] outline-none focus:border-accent"
         />
         <select
           value={unit}
-          onChange={(event) => onChange(`${number}${event.target.value}`)}
+          onChange={(event) => {
+            const next = event.target.value;
+            setUnit(next);
+            if (draft !== "") onChange(`${draft}${next}`);
+          }}
           className="h-10 shrink-0 border-l border-line bg-transparent px-1 font-mono text-[11px] outline-none"
         >
           {units.map((item) => (
             <option key={item} value={item}>
-              {item}
+              {item === "" ? "无单位" : item}
             </option>
           ))}
         </select>
@@ -138,6 +184,19 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
     const next = JSON.parse(JSON.stringify(tokens)) as ThemeTokens;
     fn(next);
     onChange(next);
+  }
+
+  const paragraphMargin = parseBoxSpacing(
+    tokens.paragraph.margin,
+    DEFAULT_PARAGRAPH_MARGIN,
+  );
+
+  function patchParagraphMargin(side: "top" | "bottom", next: string) {
+    patch((draft) => {
+      const box = parseBoxSpacing(draft.paragraph.margin, DEFAULT_PARAGRAPH_MARGIN);
+      box[side] = next;
+      draft.paragraph.margin = formatBoxSpacing(box);
+    });
   }
 
   return (
@@ -216,11 +275,29 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
 
         <Group title="标题">
           <LengthInput
+            label="h1 字号"
+            value={tokens.headings.h1.fontSize}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.headings.h1.fontSize = next;
+              })
+            }
+          />
+          <LengthInput
             label="h2 字号"
             value={tokens.headings.h2.fontSize}
             onChange={(next) =>
               patch((draft) => {
                 draft.headings.h2.fontSize = next;
+              })
+            }
+          />
+          <LengthInput
+            label="h3 字号"
+            value={tokens.headings.h3.fontSize}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.headings.h3.fontSize = next;
               })
             }
           />
@@ -268,26 +345,13 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
         <Group title="段落">
           <LengthInput
             label="段间距（上）"
-            value={tokens.paragraph.margin?.split(/\s+/)[0]}
-            onChange={(next) =>
-              patch((draft) => {
-                const parts = (draft.paragraph.margin ?? "0 0 16px").split(/\s+/);
-                parts[0] = next;
-                draft.paragraph.margin = parts.join(" ");
-              })
-            }
+            value={paragraphMargin.top}
+            onChange={(next) => patchParagraphMargin("top", next)}
           />
           <LengthInput
             label="段间距（下）"
-            value={tokens.paragraph.margin?.split(/\s+/).slice(-1)[0]}
-            onChange={(next) =>
-              patch((draft) => {
-                const parts = (draft.paragraph.margin ?? "0 0 16px").split(/\s+/);
-                if (parts.length === 1) parts.push(next);
-                else parts[parts.length - 1] = next;
-                draft.paragraph.margin = parts.join(" ");
-              })
-            }
+            value={paragraphMargin.bottom}
+            onChange={(next) => patchParagraphMargin("bottom", next)}
           />
         </Group>
 
@@ -322,6 +386,15 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
               })
             }
           />
+          <ColorInput
+            label="左边框"
+            value={quoteBorderColor(tokens.blockquote.borderLeft)}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.blockquote.borderLeft = `3px solid ${next}`;
+              })
+            }
+          />
         </Group>
 
         <Group title="行内代码">
@@ -344,6 +417,36 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
             }
           />
         </Group>
+
+        <Group title="代码块">
+          <ColorInput
+            label="背景"
+            value={tokens.codeBlock.background}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.codeBlock.background = next;
+              })
+            }
+          />
+          <ColorInput
+            label="文字颜色"
+            value={tokens.codeBlock.color}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.codeBlock.color = next;
+              })
+            }
+          />
+          <LengthInput
+            label="圆角"
+            value={tokens.codeBlock.borderRadius}
+            onChange={(next) =>
+              patch((draft) => {
+                draft.codeBlock.borderRadius = next;
+              })
+            }
+          />
+        </Group>
       </div>
 
       <p className="border-t border-line px-4 py-2.5 text-[10px] leading-4 text-muted">
@@ -351,4 +454,11 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
       </p>
     </div>
   );
+}
+
+/** 从 `3px solid #d8d2c8` 里取颜色；取不到时回退到空串（交给色板兜底） */
+function quoteBorderColor(border: string | undefined): string {
+  if (!border || border === "none" || border === "0") return "";
+  const match = border.match(/^\d+(?:\.\d+)?(?:px|em|rem)\s+(?:solid|dashed|dotted)\s+(.+)$/i);
+  return match ? match[1].trim() : "";
 }
