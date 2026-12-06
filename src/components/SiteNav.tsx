@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { UserIcon } from "@/components/icons";
 import type { PublicUser } from "@/lib/auth/session";
@@ -21,7 +20,6 @@ import type { PublicUser } from "@/lib/auth/session";
 export const AUTH_CHANGED_EVENT = "inkset:auth-changed";
 
 export function SiteNav() {
-  const pathname = usePathname();
   const [user, setUser] = useState<PublicUser | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -58,15 +56,12 @@ export function SiteNav() {
     };
   }, []);
 
-  // 账号相关页面高亮，但不再影响是否需要重新拉会话
-  const isAccountArea =
-    pathname === "/account" || pathname === "/login" || pathname === "/register";
-
+  // 图标外观在所有页面保持一致。
+  // 早期版本在 /login、/account 等页面把图标翻成深底实心块作为
+  // 「当前页高亮」，但深色块的视觉重量远大于线性图标，跳转时会
+  // 让人觉得整个 header 变了——这是不必要的视觉噪音。
   const baseClass =
-    "inline-flex h-11 w-11 items-center justify-center border transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
-  const stateClass = isAccountArea
-    ? "border-rule bg-foreground text-background"
-    : "border-line text-ink-soft hover:border-rule hover:text-foreground";
+    "inline-flex h-11 w-11 shrink-0 items-center justify-center border border-line text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
   if (!loaded) {
     // 占位：尺寸固定，避免加载完成后布局跳动
@@ -79,7 +74,7 @@ export function SiteNav() {
         href="/login"
         aria-label="登录"
         title="登录"
-        className={`${baseClass} ${stateClass}`}
+        className={baseClass}
       >
         <UserIcon className="h-5 w-5" />
       </Link>
@@ -93,7 +88,7 @@ export function SiteNav() {
       href="/account"
       aria-label={`${user.name}的账号`}
       title={user.name}
-      className={`${baseClass} ${stateClass}`}
+      className={baseClass}
     >
       {user.avatar ? (
         // 头像上传还没做，先把分支留好

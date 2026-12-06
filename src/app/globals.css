@@ -46,6 +46,12 @@
 
   html {
     scroll-behavior: smooth;
+    /*
+     * 常驻滚动条槽位：页面长短不同时（比如首页 vs /login），
+     * 滚动条出现/消失会让居中容器左右横跳 15px 左右，
+     * 头部图标看起来就像「位置变了」。预留槽位后视口宽度恒定。
+     */
+    scrollbar-gutter: stable;
   }
 
   html,
