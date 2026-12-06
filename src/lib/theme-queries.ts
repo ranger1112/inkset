@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { pickPreviewTokens, type PreviewTokens } from "./theme-preview";
 import {
   buildPublishedThemeOrderBy,
   buildPublishedThemeWhere,
@@ -27,9 +28,17 @@ export const PUBLIC_THEME_SELECT = {
   owner: { select: { name: true, handle: true } },
 } as const satisfies Prisma.ThemeSelect;
 
-export type PublicThemeListItem = Prisma.ThemeGetPayload<{
-  select: typeof PUBLIC_THEME_SELECT;
-}>;
+type ThemeRow = Prisma.ThemeGetPayload<{ select: typeof PUBLIC_THEME_SELECT }>;
+
+/**
+ * 公开列表项只带卡片需要的 token 子集。
+ *
+ * 完整 tokens 留给 `/api/themes/[slug]` 和排版页；列表页一页最多 100 条，
+ * 每条完整 tokens 的理论上限是 64KB，没必要全部发给浏览器。
+ */
+export type PublicThemeListItem = Omit<ThemeRow, "tokens"> & {
+  preview: PreviewTokens;
+};
 
 export type PublishedThemePage = {
   themes: PublicThemeListItem[];
@@ -47,7 +56,7 @@ export async function listPublishedThemes(
   const where = buildPublishedThemeWhere(params);
   const orderBy = buildPublishedThemeOrderBy(params.sort);
 
-  const [themes, total] = await Promise.all([
+  const [rows, total] = await Promise.all([
     prisma.theme.findMany({
       where,
       orderBy,
@@ -58,6 +67,7 @@ export async function listPublishedThemes(
     prisma.theme.count({ where }),
   ]);
 
+  const themes = rows.map(toListItem);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   // 手动改 URL 越过末页时，落到最后一页，而不是返回空列表
   if (page > totalPages && total > 0) {
@@ -67,10 +77,29 @@ export async function listPublishedThemes(
   return { themes, page, pageSize, total, totalPages };
 }
 
-export async function listPublishedTags() {
-  const rows = await prisma.theme.findMany({
-    where: { status: "published" },
-    select: { tags: true },
-  });
-  return [...new Set(rows.flatMap((row) => row.tags))].sort();
+function toListItem(row: ThemeRow): PublicThemeListItem {
+  const { tokens, ...theme } = row;
+  return { ...theme, preview: pickPreviewTokens(tokens) };
+}
+
+// 标签变化频率低，短缓存可以避免每个画廊请求都扫一遍全表 tags。
+const TAGS_CACHE_MS = 30_000;
+let tagsCache: { tags: string[]; expiresAt: number } | null = null;
+
+export async function listPublishedTags(): Promise<string[]> {
+  if (tagsCache && tagsCache.expiresAt > Date.now()) return tagsCache.tags;
+
+  // 只展开 tags 列，避免把整行主题（含 tokens JSON）拉回应用层
+  const rows = await prisma.$queryRaw<{ tag: string }[]>`
+    SELECT tag FROM (
+      SELECT DISTINCT unnest("tags") AS tag
+      FROM "Theme"
+      WHERE "status" = 'published'
+    ) AS distinct_tags
+    ORDER BY tag ASC
+  `;
+
+  const tags = rows.map((row) => row.tag);
+  tagsCache = { tags, expiresAt: Date.now() + TAGS_CACHE_MS };
+  return tags;
 }

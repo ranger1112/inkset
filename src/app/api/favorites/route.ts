@@ -34,7 +34,7 @@ export async function GET() {
       version: row.theme.version,
       ownerType: row.theme.ownerType,
       favorites: row.theme.favorites,
-      tokens: row.theme.tokens,
+      preview: row.theme.preview,
       createdAt: row.createdAt,
     })),
   });

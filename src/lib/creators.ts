@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import type { PublicThemeListItem } from "@/lib/theme-queries";
+import { pickPreviewTokens } from "@/lib/theme-preview";
 
 /** handle 只接受小写字母、数字、连字符 */
 export const HANDLE_REGEX = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])?$/;
@@ -89,7 +90,13 @@ export async function getCreatorByHandle(handle: string): Promise<CreatorProfile
 
   if (!user || !user.handle) return null;
 
-  const themes = user.themes;
+  const themes: PublicThemeListItem[] = user.themes.map(
+    ({ tokens, ...theme }) => ({
+      ...theme,
+      preview: pickPreviewTokens(tokens),
+    }),
+  );
+
   return {
     id: user.id,
     name: user.name,

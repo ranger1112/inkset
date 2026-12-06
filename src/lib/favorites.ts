@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { pickPreviewTokens } from "@/lib/theme-preview";
 
 export type Actor =
   | { kind: "user"; userId: string }
@@ -127,7 +128,14 @@ export async function listFavoriteThemes(actor: Actor) {
       },
     },
   });
-  return rows;
+
+  return rows.map((row) => {
+    const { tokens, ...theme } = row.theme;
+    return {
+      createdAt: row.createdAt,
+      theme: { ...theme, preview: pickPreviewTokens(tokens) },
+    };
+  });
 }
 
 /**

@@ -47,8 +47,7 @@ const ALIASES: Record<string, string> = {
   html: "xml",
   svg: "xml",
   vue: "xml",
-  yml: "bash", // 没有 yaml 语言包，退化成纯文本更安全
-  yaml: "bash",
+  // yaml / yml 没有注册语言包：resolveLanguage 返回 null，退回纯文本
   golang: "go",
   postgres: "sql",
   postgresql: "sql",

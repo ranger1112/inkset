@@ -1,5 +1,6 @@
 import { tokensSchema, type ThemeTokens } from "./theme-schema";
 import { SAMPLE_TOKENS } from "./theme-defaults";
+import type { PreviewTokens } from "./theme-preview";
 
 /**
  * 从边框简写里提取颜色：`<width> solid|dashed|dotted <color>`。
@@ -22,6 +23,18 @@ export function accentOf(tokens: ThemeTokens, fallback = "#d94426"): string {
   return (
     borderColorOf(tokens.headings.h2.borderLeft) ??
     tokens.link.color ??
+    fallback
+  );
+}
+
+/** 列表卡片的预览子集版本 */
+export function accentOfPreview(
+  preview: PreviewTokens,
+  fallback = "#d94426",
+): string {
+  return (
+    borderColorOf(preview.headings.h2.borderLeft) ??
+    preview.link.color ??
     fallback
   );
 }

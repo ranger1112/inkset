@@ -1,10 +1,7 @@
 import Link from "next/link";
 import { HeartIcon } from "@/components/icons";
-import {
-  accentOf,
-  borderColorOf,
-  parseTokensSafe,
-} from "@/lib/theme-presentation";
+import { accentOfPreview, borderColorOf } from "@/lib/theme-presentation";
+import type { PreviewTokens } from "@/lib/theme-preview";
 
 type ThemeCardTheme = {
   slug: string;
@@ -15,7 +12,7 @@ type ThemeCardTheme = {
   version: string;
   ownerType?: string;
   favorites: number;
-  tokens: unknown;
+  preview: PreviewTokens;
   owner?: { name: string; handle: string | null } | null;
 };
 
@@ -35,10 +32,10 @@ export function ThemeCard({
   theme: ThemeCardTheme;
   catalog: string;
 }) {
-  // 历史记录可能不符合当前 schema：解析失败时退回默认样式，避免整卡崩溃
-  const tokens = parseTokensSafe(theme.tokens);
-  const accent = accentOf(tokens);
-  const quoteBorder = borderColorOf(tokens.blockquote.borderLeft) ?? accent;
+  // 列表接口只下发卡片用到的 token 子集，避免整页携带完整主题 JSON
+  const preview = theme.preview;
+  const accent = accentOfPreview(preview);
+  const quoteBorder = borderColorOf(preview.blockquote.borderLeft) ?? accent;
 
   return (
     <article className="group flex flex-col">
@@ -70,7 +67,7 @@ export function ThemeCard({
         <div
           aria-hidden
           className="relative p-5 transition duration-300 group-hover:saturate-[1.03]"
-          style={{ background: tokens.page.background, color: tokens.page.color }}
+          style={{ background: preview.page.background, color: preview.page.color }}
         >
           <div className="flex items-center justify-between">
             <span
@@ -81,7 +78,7 @@ export function ThemeCard({
             </span>
             <span
               className="font-mono text-[11px]"
-              style={{ opacity: 0.45, color: tokens.page.color }}
+              style={{ opacity: 0.45, color: preview.page.color }}
             >
               {theme.slug}
             </span>
@@ -90,29 +87,29 @@ export function ThemeCard({
           <div className="mt-4 space-y-1.5">
             <div
               className="h-2 w-4/5 rounded-sm"
-              style={{ background: tokens.page.color, opacity: 0.28 }}
+              style={{ background: preview.page.color, opacity: 0.28 }}
             />
             <div
               className="h-2 w-3/5 rounded-sm"
-              style={{ background: tokens.page.color, opacity: 0.14 }}
+              style={{ background: preview.page.color, opacity: 0.14 }}
             />
           </div>
 
           <div
             className="mt-3.5 p-2.5"
-            style={{ background: tokens.codeBlock.background }}
+            style={{ background: preview.codeBlock.background }}
           >
             <div
               className="h-1.5 w-2/3"
-              style={{ background: tokens.codeBlock.color, opacity: 0.4 }}
+              style={{ background: preview.codeBlock.color, opacity: 0.4 }}
             />
             <div
               className="mt-1.5 h-1.5 w-1/2"
-              style={{ background: tokens.codeBlock.color, opacity: 0.22 }}
+              style={{ background: preview.codeBlock.color, opacity: 0.22 }}
             />
             <div
               className="mt-1.5 h-1.5 w-[38%]"
-              style={{ background: tokens.codeBlock.color, opacity: 0.14 }}
+              style={{ background: preview.codeBlock.color, opacity: 0.14 }}
             />
           </div>
 
@@ -120,7 +117,7 @@ export function ThemeCard({
             className="mt-3.5 border-l-2 pl-2.5 text-[11px] leading-5"
             style={{
               borderColor: quoteBorder,
-              color: tokens.blockquote.color,
+              color: preview.blockquote.color,
             }}
           >
             好的排版，让读者忘记排版本身。
@@ -128,11 +125,11 @@ export function ThemeCard({
 
           <div className="mt-3.5 flex items-center gap-1.5">
             {[
-              tokens.page.background,
-              tokens.page.color,
+              preview.page.background,
+              preview.page.color,
               accent,
-              tokens.inlineCode.color,
-              tokens.codeBlock.background,
+              preview.inlineCode.color,
+              preview.codeBlock.background,
             ].map((color, index) => (
               <span
                 key={`${color}-${index}`}
