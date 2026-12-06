@@ -15,6 +15,16 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN ./node_modules/.bin/prisma generate
 RUN npm run build
 
+# 生产依赖：只装 dependencies（prisma 与 tsx 已在其中），
+# 并在这里生成 Prisma Client——否则复制过来的 node_modules 里没有客户端。
+FROM node:22-alpine AS prod-deps
+WORKDIR /app
+RUN apk add --no-cache libc6-compat openssl
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY prisma ./prisma
+RUN ./node_modules/.bin/prisma generate
+
 FROM node:22-alpine AS runner
 WORKDIR /app
 RUN apk add --no-cache libc6-compat openssl \
@@ -26,9 +36,9 @@ ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000
 
-# 从 builder 复制 node_modules：Prisma Client 已经在生成阶段写入这里。
-# 直接用 --chown 赋予运行用户，避免再对整个目录做一次递归 chown。
-COPY --from=builder --chown=nextjs:nodejs /app/node_modules ./node_modules
+# 只复制生产依赖：eslint / typescript / puppeteer 这些构建期工具不进运行镜像。
+# Prisma Client 已在 prod-deps 阶段生成。
+COPY --from=prod-deps --chown=nextjs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nextjs:nodejs /app/.next ./.next
 COPY --from=builder --chown=nextjs:nodejs /app/package.json ./package.json
 COPY --from=builder --chown=nextjs:nodejs /app/next.config.ts ./next.config.ts
