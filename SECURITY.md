@@ -22,9 +22,11 @@
 
 | 设计 | 原因 |
 |---|---|
-| 限流在进程内实现 | 单实例部署够用；横向扩容要换成 Redis |
-| 默认不采信 `X-Forwarded-For` | 该头可被客户端伪造；只有 `TRUST_PROXY=1` 声明存在可信代理时才读 |
-| 游客收藏可被反复造 cookie 刷高 | 每 IP 有配额；收藏数只是展示信号，不是财务数据 |
+| 限流状态生产默认存 Postgres | 多实例共享、重启不丢；本地/单实例可用 `RATE_LIMIT_STORE=memory` |
+| 限流存储故障时相关接口返回 5xx | 宁可拒绝也不在限流失效时放行；日志会记录存储初始化/调用失败 |
+| 默认不采信 `X-Forwarded-For` | 该头可被客户端伪造；只有 `TRUST_PROXY=1` 且应用端口不可公网直达时才读 |
+| CSP 仍允许内联脚本 | Next hydration 与内联样式需要；外部脚本、`object`、`iframe` 仍被阻止，nonce 化列为后续加固 |
+| 游客收藏可被反复造 cookie 刷高 | 有可信 IP 时按 IP 配额；收藏数只是展示信号，不是财务数据 |
 | 注册会暴露邮箱是否已存在（409） | 完整体系的常见取舍，靠限流压住 |
 | 找回密码 / 重发验证恒返回 200 | 防枚举，代价是用户分不清「已发送」和「邮箱不存在」 |
 | 文章抽取只允许 `mp.weixin.qq.com` | 防 SSRF，不接受任意 URL |
@@ -39,8 +41,12 @@
 - 绝对过期 30 天，不做滑动续期；改密吊销其它会话，重置密码吊销全部
 - 邮箱验证令牌 24 小时、重置令牌 30 分钟，单次消费靠条件 `updateMany` 保证原子
 - 写接口校验同源（`Origin` 与 `Host`）+ 要求 `Content-Type: application/json`
+- 限流状态默认存 Postgres（`RateLimitEntry`，key 只存 SHA-256 摘要），多实例共享；本地/测试默认内存
+- 请求体按字节流式限额，不信任 `Content-Length`
+- 响应统一带 CSP、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy` 等安全头
 - 后台路由逐个调用 `requireAdmin()`；布局守卫只是入口引导，不是安全边界
 - 未验证邮箱不能登录；生产环境没配 `SMTP_URL` 时找回密码返回 503 而不是假装成功
+- 生产环境绝不会把含验证/重置令牌的邮件正文打印到日志
 
 ## 重点关注的面
 
@@ -53,7 +59,9 @@
 5. **`src/lib/auth/session.ts`** — 会话校验、cookie 标志、并发会话上限
 6. **`src/lib/favorites.ts`** — 合并逻辑的计数不变量
 7. **`src/lib/wechat-article.ts`** — SSRF 防护：host 白名单、手动重定向、体积与超时上限
-8. **`src/lib/http.ts`** — 请求体大小限制是否可绕过
+8. **`src/lib/http.ts` / `body-limit.ts`** — 请求体大小限制是否可绕过
+9. **`src/lib/rate-limit.ts` / `rate-limit-postgres.ts`** — 共享限流的原子性与 key 隔离
+10. **`next.config.ts`** — CSP 与安全响应头
 
 ## 部署提醒
 
@@ -62,5 +70,11 @@
 - 生产环境必须配 `SMTP_URL`，否则没人能完成邮箱验证
 - `ADMIN_PASSWORD` 应该是足够长的随机串；重新跑 `db:seed` 会重置管理员密码
 - `AUTH_DEBUG_TOKENS=1` 会把验证/重置链接直接返回给调用方。生产环境（`NODE_ENV=production`）默认硬关闭，只有同时设置 `CI_ALLOW_DEBUG_TOKENS=1` 且 `APP_ORIGIN` 是本地地址才放行——**只给 CI 用，生产部署绝不能设这两个值**
-- 反向代理后部署必须设 `TRUST_PROXY=1`，否则所有请求共用同一个限流桶（安全但严格）；直连部署保持默认，不要去读转发头
+- 反向代理后部署必须设 `TRUST_PROXY=1`，否则按 IP 的限流维度会被跳过；直连部署保持默认，不要去读转发头
+- 反向代理必须把 `X-Forwarded-For` **覆盖**成真实客户端地址（Nginx: `proxy_set_header X-Forwarded-For $remote_addr;`），不能追加客户端传入值
+- 生产环境保持 `RATE_LIMIT_STORE=postgres`（默认）；只有明确单实例时才用 `memory`
+- 启动日志会输出 `deployment.*` 自检告警；看到 `trust_proxy_unset` / `rate_limit_store_memory` / `app_origin_not_https` 就应在公网暴露前修正
 - 不要在有公网入口的环境里使用默认的 `postgres/postgres` 数据库凭据
+- 应用与数据库端口都应只绑定 `127.0.0.1`，由同机反向代理对外；`TRUST_PROXY=1` 只能在应用端口不可公网直达时使用
+- 首次在已有大表上跑迁移时，GIN/trgm 索引会短暂阻塞写入；建议在低峰/维护窗口执行，或按 DBA 流程改为 `CONCURRENTLY` 手动创建
+- 健康检查 `GET /api/health` 只返回数据库连通性，可以安全暴露给负载均衡器

@@ -12,7 +12,7 @@
 - 画廊：搜索、标签筛选、按最新 / 收藏排序、分页
 - **收藏**：匿名也能收藏，登录后自动并入账号；/favorites 集中查看
 - **创作者主页**：/u/[handle] 展示某位作者的全部已发布主题与统计
-- 点主题卡片直接进排版页，没有中间详情页
+- 点主题卡片直接进排版页，没有中间详情页；完整 tokens 由 `GET /api/themes/[slug]` 提供
 - **主题排版工作台**：从任意主题进入，左写 Markdown、右实时预览，还能微调字体 / 字号 / 行高 / 颜色
 - **风格保存**：微调结果存成自己的私有风格，随时继续编辑；想公开再投稿
 - **投稿与审核**：创作者提交 → 管理员在审核队列通过或驳回（必填理由）
@@ -41,6 +41,47 @@ npm run dev
 - 不启服务也能跑协议与安全回归：`npm run check`
 
 生产模式：`npm run build && npm start`。
+
+## 公网部署
+
+### Docker Compose（推荐）
+
+```bash
+cp .env.example .env
+# 至少修改：APP_ORIGIN=https://你的域名、ADMIN_PASSWORD、SMTP_URL
+docker compose up -d --build
+docker compose exec app npm run db:seed   # 首次部署：管理员 + 官方主题
+```
+
+- 应用容器启动时自动执行 `prisma migrate deploy`；健康检查是 `GET /api/health`
+- 宿主端口冲突时用 `APP_PORT=3100 docker compose up -d`；`APP_ORIGIN` 要跟着改
+- 应用端口只绑定 `127.0.0.1`，公网流量必须经同机反向代理；**不要把应用或数据库端口改成 `0.0.0.0`**
+- 反代跑在容器里时，把它接入 compose 网络并删除 app 的端口映射；`TRUST_PROXY=1` 只在应用端口不可被公网直达时使用
+- `RATE_LIMIT_STORE=postgres`（生产默认）让多实例共享限流；单实例可改 `memory`
+- 放在 Nginx / Caddy 后面时设置 `TRUST_PROXY=1`，否则按 IP 的限流维度会被跳过（启动日志会告警）
+- Nginx 需保留原始 `Host`（`proxy_set_header Host $host;`），并把 `X-Forwarded-For` **覆盖**为 `$remote_addr`；不要追加客户端传入值，否则可以伪造 IP 限流与同源判断
+- `APP_ORIGIN` 必须是 https，会话 cookie 才会带 `Secure`
+- 多副本部署时建议把迁移拆成独立 job，避免并发迁移；所有实例必须连同一个 Postgres
+- 首次在已有大表上跑迁移时，搜索索引的 `CREATE INDEX` 会短暂阻塞写入，建议在维护窗口执行
+
+### 直接运行
+
+```bash
+npm run build
+npm run db:migrate:deploy   # 或 npx prisma migrate deploy
+npm start
+```
+
+启动日志会输出 JSON 行格式的部署自检告警（`deployment.*`）与未捕获的服务端错误（`request.error`）。
+
+### 数据库备份
+
+`backup-inkset-db.sh` 用 `pg_dump -Fc` 把 `wechat-theme-db` 导出到 `/home/ubuntu/backups/inkset`，保留 14 天；建议放进 crontab（例如每天 04:27）。恢复时：
+
+```bash
+docker compose exec -T db pg_restore -U postgres -d wechat_themes --clean --if-exists \
+  < /home/ubuntu/backups/inkset/inkset-YYYYmmdd-HHMMSS.pgcustom
+```
 
 ## 排版、微调与投稿
 
@@ -105,10 +146,24 @@ npm run dev
 ## API
 
 ```text
-GET  /api/themes                    已发布列表（?q=&tag=&sort=&page=&pageSize=）
-GET  /api/themes/[slug]             主题详情
+GET  /api/themes                    已发布列表（?q=&tag=&sort=&page=&pageSize=，只返回 preview）
+GET  /api/themes/[slug]             主题详情（完整 tokens）
 POST /api/render                    Markdown + tokens → 内联 HTML
 POST /api/import-article            解析公众号文章（登录用户）
+GET  /api/health                    健康检查（数据库连通性）
+
+GET  /api/favorites                 收藏列表（登录 / 游客）
+PUT|DELETE /api/favorites/[slug]    收藏 / 取消收藏
+GET|POST /api/variants              我的风格列表 / 新建
+GET|PATCH|DELETE /api/variants/[id] 单个风格
+GET|POST /api/workspace/themes      我的投稿列表 / 新建草稿
+GET|PUT /api/workspace/themes/[id]  单个投稿
+POST /api/workspace/themes/[id]/submit | /withdraw
+
+POST /api/auth/register | login | logout | verify-email
+POST /api/auth/forgot-password | reset-password | change-password
+POST /api/auth/resend-verification
+GET  /api/auth/session · PATCH /api/auth/profile
 
 GET  /api/admin/verify              当前管理员身份
 GET  /api/admin/themes              全部主题（含草稿）
@@ -116,6 +171,7 @@ POST /api/admin/themes              新建
 GET  /api/admin/themes/[id]         单个主题
 PUT  /api/admin/themes/[id]         更新（版本冲突返回 409）
 POST /api/admin/themes/[id]/publish | /unpublish
+POST /api/admin/themes/[id]/approve | /reject
 POST /api/admin/validate            只校验不保存
 ```
 
@@ -124,7 +180,10 @@ POST /api/admin/validate            只校验不保存
 - 密码用 `crypto.scrypt`（N=32768），哈希自描述、可平滑升级；会话令牌 32 字节随机串，库存 SHA-256 摘要
 - 会话走 `httpOnly` cookie，绝对 30 天过期；改密吊销其它会话，重置密码吊销全部
 - 邮箱验证：未验证不能登录；找回密码、重发验证恒返回 200，不泄露账号是否存在
-- 写接口校验同源 + 要求 JSON Content-Type；失败限流按 IP 与邮箱双维度
+- 写接口校验同源 + 要求 JSON Content-Type；限流状态生产默认存 Postgres（`RATE_LIMIT_STORE=postgres`），多实例/重启共享
+- 按 IP 的限流只在 `TRUST_PROXY=1` 且请求来自可信反代时生效；启动日志会对缺失配置告警
+- 响应统一带 CSP、`X-Frame-Options`、`X-Content-Type-Options`、`Referrer-Policy` 等安全头
+- 请求体按字节流式限额，不依赖可能缺失或撒谎的 `Content-Length`
 - 后台写接口全部走 `requireAdmin()`，`role !== "admin"` 返回 403
 - `.env` 已被 `.gitignore` 忽略，不要提交真实密码；公开部署前配好 `SMTP_URL` 与 `APP_ORIGIN`
 
@@ -138,11 +197,14 @@ POST /api/admin/validate            只校验不保存
 
 ```text
 src/lib/    theme-schema（协议）· render（Markdown→内联 HTML）· theme-extract（样式抽取）
-            wechat-article（抓取，SSRF 防护）· auth/* · favorites · variants · workspace
-src/app/    page.tsx 画廊 · themes/[slug] · typeset/[slug] 排版 · workspace 投稿
-            u/[handle] 创作者主页 · favorites · account · admin（编辑器 / review / import）· api
-scripts/    check-*.ts 协议与安全回归 · e2e-{admin,auth,variants,workspace}.ts 端到端 · screenshot-admin.mjs
-prisma/     schema.prisma（User / Session / AuthToken / Theme / ThemeVersion / Favorite / UserVariant）· seed.ts
+            wechat-article（抓取，SSRF 防护）· rate-limit*（共享限流）· logger · auth/*
+            favorites · variants · workspace · theme-preview（列表 DTO）
+src/app/    page.tsx 画廊 · typeset/[slug] 排版 · workspace 投稿 · u/[handle] 创作者主页
+            favorites · account · admin（编辑器 / review / import）· api · error / not-found
+src/        instrumentation.ts（启动自检与服务端错误日志）
+scripts/    check-*.ts 协议与安全回归 · check:db Postgres 限流集成 · e2e-* 端到端
+prisma/     schema.prisma（… / RateLimitEntry）· migrations/ · seed.ts
+Dockerfile · docker-compose.yml（db + app）
 docs/       theme-protocol.md（完整协议：18 组 tokens 字段表）· *.png 截图
 ```
 
@@ -162,7 +224,7 @@ docs/       theme-protocol.md（完整协议：18 组 tokens 字段表）· *.pn
 
 P0 官方画廊 + 管理编辑器 ✅ → P1 账号 / 排版工作台 / 投稿审核 ✅ → P2 收藏 / 创作者主页 ✅ → P3 付费字段 → P4 多平台 renderer（小红书 / 知乎 / 百家号）。
 
-更多截图见 [docs/](docs/)：主题详情、暗色主题、文章导入、移动端、登录与账号页、管理后台。
+更多截图见 [docs/](docs/)：排版工作台、暗色主题、文章导入、移动端、登录与账号页、管理后台。
 
 ## 参与
 

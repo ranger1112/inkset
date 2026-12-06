@@ -7,7 +7,7 @@
 ```bash
 docker compose up -d db
 npm install
-npx prisma migrate dev --name init
+npx prisma migrate dev
 npm run db:seed
 npm run dev
 ```
@@ -22,6 +22,7 @@ npm run dev
 npx tsc --noEmit     # 类型
 npm run lint         # ESLint
 npm run check        # 协议与安全回归（不依赖数据库）
+npm run check:db     # Postgres 共享限流集成回归（需要已 migrate 的数据库）
 npm run build        # 构建
 ```
 
