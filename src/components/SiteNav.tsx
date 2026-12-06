@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { UserIcon } from "@/components/icons";
 import type { PublicUser } from "@/lib/auth/session";
@@ -20,6 +21,7 @@ import type { PublicUser } from "@/lib/auth/session";
 export const AUTH_CHANGED_EVENT = "inkset:auth-changed";
 
 export function SiteNav() {
+  const pathname = usePathname();
   const [user, setUser] = useState<PublicUser | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -56,12 +58,23 @@ export function SiteNav() {
     };
   }, []);
 
-  // 图标外观在所有页面保持一致。
-  // 早期版本在 /login、/account 等页面把图标翻成深底实心块作为
-  // 「当前页高亮」，但深色块的视觉重量远大于线性图标，跳转时会
-  // 让人觉得整个 header 变了——这是不必要的视觉噪音。
+  // 账号相关页面高亮：深底实心块表示「你正在账号区」。
+  //
+  // 注意：这只是一个颜色变化，几何尺寸必须和普通态完全一致
+  // （都是 h-11 w-11 + 同样的 border）。早期页面横跳的根因是
+  // 滚动条槽位，已由 globals.css 的 scrollbar-gutter: stable 修掉，
+  // 跟这里的配色无关。
+  const isAccountArea =
+    pathname === "/account" ||
+    pathname === "/login" ||
+    pathname === "/register" ||
+    pathname === "/favorites";
+
   const baseClass =
-    "inline-flex h-11 w-11 shrink-0 items-center justify-center border border-line text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+    "inline-flex h-11 w-11 shrink-0 items-center justify-center border transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  const stateClass = isAccountArea
+    ? "border-rule bg-foreground text-background"
+    : "border-line text-ink-soft hover:border-rule hover:text-foreground";
 
   if (!loaded) {
     // 占位：尺寸固定，避免加载完成后布局跳动
@@ -74,7 +87,7 @@ export function SiteNav() {
         href="/login"
         aria-label="登录"
         title="登录"
-        className={baseClass}
+        className={`${baseClass} ${stateClass}`}
       >
         <UserIcon className="h-5 w-5" />
       </Link>
@@ -88,7 +101,7 @@ export function SiteNav() {
       href="/account"
       aria-label={`${user.name}的账号`}
       title={user.name}
-      className={baseClass}
+      className={`${baseClass} ${stateClass}`}
     >
       {user.avatar ? (
         // 头像上传还没做，先把分支留好
