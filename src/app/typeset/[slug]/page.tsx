@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { TypesetWorkspace } from "@/components/typeset/TypesetWorkspace";
 import { getSession, readGuestId } from "@/lib/auth/session";
+import { getDraft } from "@/lib/drafts";
 import { prisma } from "@/lib/prisma";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
 import { parseTokensSafe } from "@/lib/theme-presentation";
@@ -54,10 +55,10 @@ export default async function TypesetPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ variant?: string }>;
+  searchParams: Promise<{ variant?: string; draft?: string }>;
 }) {
   const { slug } = await params;
-  const { variant: variantId } = await searchParams;
+  const { variant: variantId, draft: draftId } = await searchParams;
 
   const theme = await prisma.theme.findUnique({
     where: { slug },
@@ -116,6 +117,22 @@ export default async function TypesetPage({
     }
   }
 
+  // 带 ?draft=<id> 时载入用户自己的草稿；归属不符就当作没有
+  let initialDraft: { id: string; markdown: string } | null = null;
+  if (draftId && session) {
+    const draft = await getDraft(session.user.id, draftId);
+    if (draft) {
+      initialDraft = { id: draft.id, markdown: draft.markdown };
+    }
+  }
+
+  // 主题切换下拉的数据源：只列已发布主题，按名字排序
+  const themes = await prisma.theme.findMany({
+    where: { status: "published" },
+    orderBy: { name: "asc" },
+    select: { slug: true, name: true },
+  });
+
   return (
     <TypesetWorkspace
       theme={{
@@ -127,8 +144,10 @@ export default async function TypesetPage({
         favorites: theme.favorites,
         tokens: parseTokensSafe(theme.tokens),
       }}
+      themes={themes}
       initialFavorited={initialFavorited}
-      initialMarkdown={SAMPLE_MARKDOWN}
+      initialMarkdown={initialDraft?.markdown ?? SAMPLE_MARKDOWN}
+      initialDraft={initialDraft}
       variant={initialVariant}
       user={session ? { id: session.user.id, name: session.user.name } : null}
     />

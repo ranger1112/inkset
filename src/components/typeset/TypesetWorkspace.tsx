@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ClipboardButton } from "@/components/ClipboardButton";
 import { ThemeFavoriteButton } from "@/components/ThemeFavoriteButton";
@@ -14,8 +15,15 @@ import { stableStringify } from "@/lib/stable-json";
 import { countWords } from "@/lib/word-count";
 import { tokensSchema, type ThemeTokens } from "@/lib/theme-schema";
 
-const STORAGE_MARKDOWN = "inkset:studio-markdown";
+/** 本地草稿按主题分键：早期是一个全站共用的 key，换主题会串味 */
+const STORAGE_DRAFT_PREFIX = "inkset:draft:";
+const LEGACY_STORAGE_MARKDOWN = "inkset:studio-markdown";
 const STORAGE_VARIANT = "inkset:typeset-variant";
+
+/** 停止输入多久后写库 */
+const DRAFT_SAVE_DELAY = 1500;
+
+type SaveState = "idle" | "saving" | "saved" | "error";
 
 type BaseTheme = {
   slug: string;
@@ -57,6 +65,13 @@ function readStorage(key: string): string | null {
   }
 }
 
+/** 顶栏展示的保存时间，只要时分 */
+function formatClock(date: Date): string {
+  return `${String(date.getHours()).padStart(2, "0")}:${String(
+    date.getMinutes(),
+  ).padStart(2, "0")}`;
+}
+
 function writeStorage(key: string, value: string | null) {
   try {
     if (value === null) window.localStorage.removeItem(key);
@@ -68,18 +83,34 @@ function writeStorage(key: string, value: string | null) {
 
 export function TypesetWorkspace({
   theme,
+  themes,
   initialFavorited,
   initialMarkdown,
+  initialDraft,
   variant,
   user,
 }: {
   theme: BaseTheme;
+  /** 主题切换下拉的数据源 */
+  themes: { slug: string; name: string }[];
   initialFavorited: boolean;
   initialMarkdown: string;
+  /** 服务端草稿；未登录或没带 ?draft= 时为 null */
+  initialDraft: { id: string; markdown: string } | null;
   variant: InitialVariant | null;
   user: { id: string; name: string } | null;
 }) {
+  const router = useRouter();
   const [markdown, setMarkdown] = useState(initialMarkdown);
+
+  // —— 草稿 ——
+  const [draftId, setDraftId] = useState<string | null>(initialDraft?.id ?? null);
+  // 已落库的内容，用来判断「有没有新改动」
+  const [savedMarkdown, setSavedMarkdown] = useState(initialMarkdown);
+  const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const [draftError, setDraftError] = useState("");
+  const [switching, setSwitching] = useState(false);
   // 当前正在编辑的风格。保存成功后要回写 id，否则再点保存会重复建副本。
   const [activeVariant, setActiveVariant] = useState<InitialVariant | null>(variant);
   const [tokens, setTokens] = useState<ThemeTokens>(variant?.tokens ?? theme.tokens);
@@ -103,12 +134,29 @@ export function TypesetWorkspace({
     if (restoredRef.current) return;
     restoredRef.current = true;
 
-    const saved = readStorage(STORAGE_MARKDOWN);
+    const localKey = `${STORAGE_DRAFT_PREFIX}${theme.slug}`;
+    let saved = readStorage(localKey);
+
+    // 早期版本全站共用一个 key。第一次打开时把内容采纳到当前主题，
+    // 然后删掉旧 key——既不丢历史内容，也不会继续串到别的主题上。
+    if (!saved) {
+      const legacy = readStorage(LEGACY_STORAGE_MARKDOWN);
+      if (legacy) {
+        saved = legacy;
+        writeStorage(localKey, legacy);
+        writeStorage(LEGACY_STORAGE_MARKDOWN, null);
+      }
+    }
+
     const savedVariant = readStorage(STORAGE_VARIANT);
     if (!saved && !savedVariant) return;
 
     queueMicrotask(() => {
-      if (saved) setMarkdown(saved);
+      // 服务端草稿优先级最高：已登录且带了 ?draft= 时不用本地覆盖
+      if (saved && !initialDraft) {
+        setMarkdown(saved);
+        setSavedMarkdown(saved);
+      }
       // 已经带着服务端风格进来时，本地缓存不该覆盖它
       if (savedVariant && !variant) {
         try {
@@ -123,11 +171,12 @@ export function TypesetWorkspace({
       }
       setRestored(true);
     });
-  }, [theme.slug, variant]);
+  }, [theme.slug, variant, initialDraft]);
 
+  // 本地始终留一份：游客靠它，登录用户断网时也能兜底
   useEffect(() => {
-    writeStorage(STORAGE_MARKDOWN, markdown);
-  }, [markdown]);
+    writeStorage(`${STORAGE_DRAFT_PREFIX}${theme.slug}`, markdown);
+  }, [markdown, theme.slug]);
 
   // 微调结果同时存本地：未登录用户下次回来还能接着调。
   // 基准是「当前风格的 tokens」而不是「原主题 tokens」——
@@ -175,6 +224,109 @@ export function TypesetWorkspace({
 
   const html = rendered.html;
   const words = useMemo(() => countWords(markdown), [markdown]);
+
+  // ── 草稿自动保存 ──────────────────────────────────────
+  const dirtyMarkdown = markdown !== savedMarkdown;
+
+  /**
+   * 把当前内容落到服务端。
+   *
+   * @param themeSlugForSave 这次要记录的主题——切换主题时传新主题，
+   *   保证草稿在跳转后仍记得自己该用哪套 tokens 渲染。
+   * @returns 草稿 id；没有可保存内容或保存失败时返回 null。
+   */
+  async function persistDraft(themeSlugForSave: string): Promise<string | null> {
+    if (!user) return null;
+    // 既没有草稿、内容也和基线一致：没必要凭空造一条
+    if (!draftId && !dirtyMarkdown) return null;
+
+    setSaveState("saving");
+    setDraftError("");
+
+    try {
+      const body = JSON.stringify({ markdown, themeSlug: themeSlugForSave });
+
+      if (!draftId) {
+        const response = await fetch("/api/drafts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body,
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          setSaveState("error");
+          setDraftError(
+            typeof data.error === "string" ? data.error : "草稿保存失败",
+          );
+          return null;
+        }
+
+        const id = typeof data.id === "string" ? data.id : null;
+        if (id) {
+          setDraftId(id);
+          // 地址栏跟上草稿 id，刷新后还能落回同一篇
+          window.history.replaceState(
+            null,
+            "",
+            `/typeset/${theme.slug}?draft=${id}`,
+          );
+        }
+        setSavedMarkdown(markdown);
+        setSaveState("saved");
+        setSavedAt(new Date());
+        return id;
+      }
+
+      const response = await fetch(`/api/drafts/${draftId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body,
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        setSaveState("error");
+        setDraftError(
+          typeof data.error === "string" ? data.error : "草稿保存失败",
+        );
+        return null;
+      }
+
+      setSavedMarkdown(markdown);
+      setSaveState("saved");
+      setSavedAt(new Date());
+      return draftId;
+    } catch (error) {
+      setSaveState("error");
+      setDraftError(error instanceof Error ? error.message : String(error));
+      return null;
+    }
+  }
+
+  // 定时器回调里要拿到最新的闭包，但把 persistDraft 放进依赖会让
+  // 每次输入都重置计时。用 ref 承接最新实现，effect 只依赖内容本身。
+  const persistRef = useRef(persistDraft);
+  useEffect(() => {
+    persistRef.current = persistDraft;
+  });
+
+  useEffect(() => {
+    if (!user || !dirtyMarkdown) return;
+
+    const timer = setTimeout(() => {
+      void persistRef.current(theme.slug);
+    }, DRAFT_SAVE_DELAY);
+
+    return () => clearTimeout(timer);
+  }, [markdown, dirtyMarkdown, user, theme.slug, draftId]);
+
+  /** 换主题：先把内容存到新主题名下，再跳转 */
+  async function switchTheme(nextSlug: string) {
+    if (nextSlug === theme.slug || switching) return;
+    setSwitching(true);
+    const id = await persistRef.current(nextSlug);
+    const query = id ? `?draft=${id}` : "";
+    router.push(`/typeset/${nextSlug}${query}`);
+  }
 
 
   async function save(mode: "create" | "update") {
@@ -293,6 +445,24 @@ export function TypesetWorkspace({
         </div>
 
         <div className="flex shrink-0 items-center gap-3">
+          {/* 换主题：内容跟着走，只换渲染皮肤 */}
+          {themes.length > 1 ? (
+            <select
+              value={theme.slug}
+              onChange={(event) => void switchTheme(event.target.value)}
+              disabled={switching}
+              aria-label="切换主题"
+              title="换一个主题渲染这篇内容"
+              className="h-9 max-w-[9rem] shrink-0 border border-line bg-background px-2 text-xs text-ink-soft outline-none transition focus:border-accent disabled:opacity-50"
+            >
+              {themes.map((item) => (
+                <option key={item.slug} value={item.slug}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
+
           {theme.status === "published" ? (
             <ThemeFavoriteButton
               slug={theme.slug}
@@ -301,9 +471,30 @@ export function TypesetWorkspace({
               variant="compact"
             />
           ) : null}
+
           <div className="flex items-center gap-3 font-mono text-[11px] text-muted">
             <span className="hidden sm:inline">{words} 字</span>
-            <span className="text-muted">实时预览</span>
+            {user ? (
+              <span
+                title={draftError || undefined}
+                className={saveState === "error" ? "text-red-600" : "text-muted"}
+              >
+                {saveState === "saving"
+                  ? "保存中…"
+                  : saveState === "error"
+                    ? "保存失败"
+                    : saveState === "saved" && savedAt
+                      ? `已保存 ${formatClock(savedAt)}`
+                      : "自动保存"}
+              </span>
+            ) : (
+              <Link
+                href={`/login?next=/typeset/${theme.slug}`}
+                className="hidden text-muted underline underline-offset-4 transition hover:text-foreground sm:inline"
+              >
+                登录后可跨设备保存
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -364,6 +555,24 @@ export function TypesetWorkspace({
               className="shrink-0 border-t border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700"
             >
               {rendered.error}
+            </p>
+          ) : null}
+
+          {draftError ? (
+            <p
+              role="alert"
+              className="shrink-0 border-t border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700"
+            >
+              草稿保存失败：{draftError}
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => void persistDraft(theme.slug)}
+                  className="ml-2 underline underline-offset-4"
+                >
+                  重试
+                </button>
+              ) : null}
             </p>
           ) : null}
         </div>

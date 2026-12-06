@@ -275,6 +275,12 @@ export function AccountClient({
             </Link>
           ) : null}
           <Link
+            href="/drafts"
+            className="inline-flex min-h-11 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            我的草稿
+          </Link>
+          <Link
             href="/workspace"
             className="inline-flex min-h-11 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >

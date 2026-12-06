@@ -25,6 +25,7 @@ model User {
   authTokens      AuthToken[]
   favorites       Favorite[]
   variants        UserVariant[]
+  drafts          ArticleDraft[]
 }
 
 model Session {
@@ -145,6 +146,27 @@ model Favorite {
  * 社区主题要走审核进画廊；而个人风格是私有的，不该出现在画廊里。
  * 用户想把某个风格公开时，走「投稿」另建一条 Theme。
  */
+/**
+ * 用户写文章时的草稿。
+ *
+ * 草稿是**内容**（Markdown），主题只是渲染皮肤：同一篇草稿可以随时换
+ * 主题看，`themeSlug` 记录当前用的是哪一个。所以它和 UserVariant 是
+ * 两件事——后者存的是主题 tokens 的微调结果。
+ *
+ * `themeSlug` 故意不建外键：主题被删除或下架时，用户写的内容仍应保留。
+ */
+model ArticleDraft {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  themeSlug String
+  markdown  String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, updatedAt])
+}
+
 model UserVariant {
   id        String   @id @default(cuid())
   userId    String
