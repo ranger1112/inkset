@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { DownloadIcon, HeartIcon } from "@/components/icons";
+import { HeartIcon } from "@/components/icons";
 import { notifyAuthChanged } from "@/components/SiteNav";
 import { adminFetch } from "@/lib/admin-client";
 
@@ -13,7 +13,6 @@ type ThemeRow = {
   name: string;
   status: string;
   version: string;
-  downloads: number;
   favorites: number;
   updatedAt: string;
   tokens?: { page?: { background?: string; color?: string }; link?: { color?: string } };
@@ -112,7 +111,7 @@ export default function AdminPage() {
 
   const published = themes.filter((theme) => theme.status === "published").length;
   const drafts = themes.filter((theme) => theme.status === "draft").length;
-  const totalDownloads = themes.reduce((sum, t) => sum + t.downloads, 0);
+  const pending = themes.filter((theme) => theme.status === "pending").length;
 
   return (
     <div className="w-full px-6 pb-16 pt-10 sm:px-10 lg:px-16">
@@ -176,7 +175,7 @@ export default function AdminPage() {
         <AdminStat label="全部主题" value={themes.length} />
         <AdminStat label="已发布" value={published} tone="accent" />
         <AdminStat label="草稿" value={drafts} tone="warm" />
-        <AdminStat label="总下载" value={totalDownloads} mono />
+        <AdminStat label="待审核" value={pending} tone="accent" />
       </div>
 
       <div className="mt-8">
@@ -231,10 +230,6 @@ export default function AdminPage() {
               <span className="font-mono text-[11px] text-muted">v{theme.version}</span>
               <div className="flex items-center gap-3 font-mono text-[11px] text-muted sm:justify-end">
                 <span className="inline-flex items-center gap-1">
-                  <DownloadIcon className="h-3 w-3" />
-                  {theme.downloads}
-                </span>
-                <span className="inline-flex items-center gap-1">
                   <HeartIcon className="h-3 w-3" />
                   {theme.favorites}
                 </span>
@@ -253,8 +248,8 @@ export default function AdminPage() {
       </div>
 
       <p className="mt-6 border-t border-line pt-4 font-mono text-[11px] text-muted">
-        共 {themes.length} 个主题 · 已发布 {published} · 草稿 {drafts} · 总下载{" "}
-        {totalDownloads} 次
+        共 {themes.length} 个主题 · 已发布 {published} · 草稿 {drafts} · 待审核{" "}
+        {pending}
       </p>
     </div>
   );

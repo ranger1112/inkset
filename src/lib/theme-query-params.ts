@@ -46,11 +46,7 @@ export function buildPublishedThemeOrderBy(
   sort?: string | null,
 ): Prisma.ThemeOrderByWithRelationInput[] {
   const primary: Prisma.ThemeOrderByWithRelationInput =
-    sort === "downloads"
-      ? { downloads: "desc" }
-      : sort === "favorites"
-        ? { favorites: "desc" }
-        : { createdAt: "desc" };
+    sort === "favorites" ? { favorites: "desc" } : { createdAt: "desc" };
   // id 做 tiebreaker：时间戳或计数相同时，翻页顺序保持一致
   return [primary, { id: "desc" }];
 }

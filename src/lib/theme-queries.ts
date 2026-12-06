@@ -19,7 +19,6 @@ export const PUBLIC_THEME_SELECT = {
   tags: true,
   version: true,
   ownerType: true,
-  downloads: true,
   favorites: true,
   tokens: true,
   createdAt: true,

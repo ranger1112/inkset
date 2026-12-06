@@ -44,11 +44,6 @@ check(
 const newOrder = JSON.stringify(buildPublishedThemeOrderBy("new"));
 check("默认按创建时间倒序", newOrder === '[{"createdAt":"desc"},{"id":"desc"}]');
 check(
-  "下载排序带 id tiebreaker",
-  JSON.stringify(buildPublishedThemeOrderBy("downloads")) ===
-    '[{"downloads":"desc"},{"id":"desc"}]',
-);
-check(
   "收藏排序带 id tiebreaker",
   JSON.stringify(buildPublishedThemeOrderBy("favorites")) ===
     '[{"favorites":"desc"},{"id":"desc"}]',

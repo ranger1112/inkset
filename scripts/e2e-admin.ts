@@ -1,6 +1,5 @@
 import { PrismaClient } from "@prisma/client";
 import { seedThemes } from "../src/lib/themes";
-import { themeInputSchema } from "../src/lib/theme-schema";
 
 const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? "admin@inkset.local";
@@ -130,15 +129,9 @@ async function main() {
   const publicGet = await fetch(`${BASE}/api/themes/${slug}`);
   check("公开详情 200", publicGet.status === 200, publicGet.status);
 
+  // 下载功能已下线：接口不该再存在
   const download = await fetch(`${BASE}/api/themes/${slug}/download`, { method: "POST" });
-  check("下载 200", download.status === 200, download.status);
-  check(
-    "下载带附件头",
-    (download.headers.get("content-disposition") ?? "").includes(slug),
-    download.headers.get("content-disposition"),
-  );
-  const downloaded = await download.json();
-  check("下载内容能通过协议校验", themeInputSchema.safeParse(downloaded).success);
+  check("下载接口已移除 404", download.status === 404, download.status);
 
   // 7. 渲染
   const render = await fetch(`${BASE}/api/render`, {

@@ -33,7 +33,6 @@ export async function GET() {
       tags: row.theme.tags,
       version: row.theme.version,
       ownerType: row.theme.ownerType,
-      downloads: row.theme.downloads,
       favorites: row.theme.favorites,
       tokens: row.theme.tokens,
       createdAt: row.createdAt,

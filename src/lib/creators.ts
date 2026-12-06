@@ -47,7 +47,6 @@ export type CreatorProfile = {
   handle: string;
   createdAt: Date;
   themes: PublicThemeListItem[];
-  totalDownloads: number;
   totalFavorites: number;
 };
 
@@ -79,7 +78,6 @@ export async function getCreatorByHandle(handle: string): Promise<CreatorProfile
           tags: true,
           version: true,
           ownerType: true,
-          downloads: true,
           favorites: true,
           tokens: true,
           createdAt: true,
@@ -98,7 +96,6 @@ export async function getCreatorByHandle(handle: string): Promise<CreatorProfile
     handle: user.handle,
     createdAt: user.createdAt,
     themes,
-    totalDownloads: themes.reduce((sum, theme) => sum + theme.downloads, 0),
     totalFavorites: themes.reduce((sum, theme) => sum + theme.favorites, 0),
   };
 }

@@ -60,12 +60,6 @@ export default async function CreatorPage({
                 </dd>
               </div>
               <div>
-                <dt className="eyebrow">总下载</dt>
-                <dd className="display mt-1 text-3xl font-bold leading-none">
-                  {creator.totalDownloads}
-                </dd>
-              </div>
-              <div>
                 <dt className="eyebrow">总收藏</dt>
                 <dd className="display mt-1 text-3xl font-bold leading-none">
                   {creator.totalFavorites}

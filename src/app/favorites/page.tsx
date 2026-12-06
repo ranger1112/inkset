@@ -37,7 +37,7 @@ export default async function FavoritesPage() {
         </h1>
         <p className="mt-4 max-w-xl text-sm leading-7 text-ink-soft">
           {session
-            ? "登录状态下收藏的主题。在主题详情页点击收藏即可加入。"
+            ? "登录状态下收藏的主题。在主题排版页顶栏点击心形图标即可加入。"
             : "这台设备上收藏的主题。登录后会自动并入你的账号。"}
         </p>
       </header>

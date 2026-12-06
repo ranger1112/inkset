@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { DownloadIcon, HeartIcon } from "@/components/icons";
+import { HeartIcon } from "@/components/icons";
 import {
   accentOf,
   borderColorOf,
@@ -14,7 +14,6 @@ type ThemeCardTheme = {
   category?: string | null;
   version: string;
   ownerType?: string;
-  downloads: number;
   favorites: number;
   tokens: unknown;
   owner?: { name: string; handle: string | null } | null;
@@ -64,9 +63,9 @@ export function ThemeCard({
 
       {/* 样张：用主题自身 tokens 渲染 */}
       <Link
-        href={`/themes/${theme.slug}`}
+        href={`/typeset/${theme.slug}`}
         className="relative mt-3 block overflow-hidden border border-line/70 transition duration-300 group-hover:border-line-strong"
-        aria-label={`预览 ${theme.name}`}
+        aria-label={`使用 ${theme.name} 排版`}
       >
         <div
           aria-hidden
@@ -149,7 +148,7 @@ export function ThemeCard({
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="display text-xl font-bold leading-snug">
             <Link
-              href={`/themes/${theme.slug}`}
+              href={`/typeset/${theme.slug}`}
               className="inline-flex min-h-11 items-center transition hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               {theme.name}
@@ -169,10 +168,6 @@ export function ThemeCard({
             ))}
           </div>
           <div className="flex shrink-0 items-center gap-3 font-mono text-[11px]">
-            <span className="inline-flex items-center gap-1">
-              <DownloadIcon className="h-3 w-3" />
-              {theme.downloads}
-            </span>
             <span className="inline-flex items-center gap-1">
               <HeartIcon className="h-3 w-3" />
               {theme.favorites}

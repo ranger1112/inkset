@@ -121,7 +121,6 @@ export async function listFavoriteThemes(actor: Actor) {
           tags: true,
           version: true,
           ownerType: true,
-          downloads: true,
           favorites: true,
           tokens: true,
         },

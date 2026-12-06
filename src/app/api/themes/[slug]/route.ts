@@ -25,7 +25,6 @@ export async function GET(
       currency: true,
       tokens: true,
       ownerType: true,
-      downloads: true,
       favorites: true,
       owner: { select: { name: true, handle: true } },
     },

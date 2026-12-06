@@ -15,7 +15,6 @@ type GallerySearchParams = {
 
 const SORTS = [
   { id: "new", label: "最新" },
-  { id: "downloads", label: "最多下载" },
   { id: "favorites", label: "最多收藏" },
 ];
 
@@ -91,7 +90,7 @@ export default async function Home({
   }
 
   const { themes, total, totalPages, page } = result;
-  const totalDownloads = themes.reduce((sum, theme) => sum + theme.downloads, 0);
+  const totalFavorites = themes.reduce((sum, theme) => sum + theme.favorites, 0);
 
   return (
     <div className="w-full px-6 pb-20 pt-10 sm:px-10 lg:px-16">
@@ -110,7 +109,7 @@ export default async function Home({
               挑一个<span className="text-accent">顺眼</span>的主题。
             </h1>
             <p className="mt-6 max-w-xl text-sm leading-7 text-ink-soft">
-              官方主题与社区创作。每一项都是受限的 JSON 设计令牌——安全、可预览、可导出。
+              官方主题与社区创作。每一项都是受限的 JSON 设计令牌——安全、可实时预览、可一键复制到公众号。
             </p>
           </div>
 
@@ -128,9 +127,9 @@ export default async function Home({
               </dd>
             </div>
             <div className="mt-5">
-              <dt className="eyebrow">本页下载</dt>
+              <dt className="eyebrow">本页收藏</dt>
               <dd className="display mt-1 text-4xl font-bold leading-none">
-                {totalDownloads}
+                {totalFavorites}
               </dd>
             </div>
           </dl>

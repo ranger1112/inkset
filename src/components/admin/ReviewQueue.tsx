@@ -149,7 +149,7 @@ export function ReviewQueue({ themes }: { themes: PendingTheme[] }) {
                 </div>
 
                 <Link
-                  href={`/themes/${theme.slug}`}
+                  href={`/typeset/${theme.slug}`}
                   className="inline-flex min-h-11 items-center border border-line px-3 text-[11px] text-ink-soft transition hover:border-rule hover:text-foreground"
                 >
                   查看预览
