@@ -100,6 +100,19 @@
   font-feature-settings: "kern" 1, "liga" 1, "onum" 1;
 }
 
+/*
+ * 排版工作台是「整页不滚、三栏各自滚」的编辑器布局，
+ * 页脚在这里只会让整页多滚 166px，把 footer 收掉。
+ * 用 :has() 精准命中，不影响其它页面。
+ */
+body:has(.typeset-shell) > footer {
+  display: none;
+}
+
+body:has(.typeset-shell) > main {
+  min-height: 0;
+}
+
 .eyebrow {
   font-family: var(--font-mono);
   /* 11px 是辅助信息的可读下限；9px 在移动端几乎看不清 */

@@ -195,67 +195,70 @@ export function TypesetWorkspace({
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-5 pb-20 pt-8">
-      <div className="flex items-center justify-between border-b border-line pb-4">
-        <Link
-          href={`/themes/${theme.slug}`}
-          className="inline-flex min-h-11 items-center gap-1.5 pr-2 text-xs text-ink-soft transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-        >
-          <ChevronLeftIcon className="h-3.5 w-3.5" />
-          返回主题
-        </Link>
-        <span className="eyebrow">排版 · {theme.name}</span>
+    // 整页占满视口、自身不滚动；滚动交给三栏各自处理。
+    // 用 flex-1 + min-h-0 让外壳吃掉 <main> 的剩余高度，
+    // 不写死 100dvh——否则会漏算根布局的 header 和 footer。
+    // 显式算高度：视口 − 根布局 header(64px) − footer(约 166px)。
+    // 不用 flex 链是因为 main 没有确定高度，min-h-0 只会让内容撑开。
+    // 排版页是工作台场景，不需要页脚，因此这里把它挤出视口。
+    <div className="typeset-shell flex h-[calc(100dvh-4rem)] flex-col">
+      {/* 顶栏：一条扁平的工具栏，不再占掉半屏 */}
+      <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-5 py-2.5">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            href={`/themes/${theme.slug}`}
+            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 pr-1 text-xs text-ink-soft transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            <ChevronLeftIcon className="h-3.5 w-3.5" />
+            返回主题
+          </Link>
+          <span className="h-4 w-px shrink-0 bg-line" />
+          <h1 className="display truncate text-base font-bold tracking-tight">
+            {theme.name}
+          </h1>
+          <span className="eyebrow hidden shrink-0 sm:inline">排版</span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-3 font-mono text-[11px] text-muted">
+          <span className="hidden sm:inline">{words} 字</span>
+          <span className={rendering ? "text-accent" : ""}>
+            {rendering ? "渲染中…" : "已同步"}
+          </span>
+        </div>
       </div>
 
-      <header className="mt-8 border-b-2 border-rule pb-6">
-        <h1 className="display text-[clamp(1.7rem,4.5vw,2.3rem)] font-bold leading-[1.15] tracking-tight">
-          用「{theme.name}」<span className="text-accent">排版</span>
-        </h1>
-        <p className="mt-3 max-w-2xl text-sm leading-7 text-ink-soft">
-          左边写 Markdown，右边实时预览。可以继续微调字体、字号、行高与颜色，调好的风格能存成自己的。
-        </p>
-      </header>
-
-      <div className="mt-8 grid gap-6 xl:grid-cols-[minmax(0,1fr)_390px_280px] lg:grid-cols-[minmax(0,1fr)_380px]">
-        {/* 编辑区 */}
-        <div className="min-w-0">
-          <div className="flex items-center justify-between border-b border-line pb-2">
+      {/* 三栏：各自独立滚动 */}
+      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] grid-cols-1 divide-y divide-line lg:grid-cols-[minmax(0,1fr)_380px] lg:divide-x lg:divide-y-0 xl:grid-cols-[minmax(0,1fr)_390px_300px]">
+        {/* 编辑区：占满整栏高度，textarea 吃掉剩余空间 */}
+        <div className="flex min-h-0 min-w-0 flex-col">
+          <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2">
             <span className="eyebrow">Markdown</span>
-            <span className="flex items-center gap-3 font-mono text-[11px]">
-              <span className="text-muted">{words} 字</span>
-              <span className={rendering ? "text-accent" : "text-muted"}>
-                {rendering ? "渲染中…" : "已同步"}
-              </span>
-            </span>
+            {restored ? (
+              <span className="text-[10px] text-muted">已恢复本地草稿</span>
+            ) : null}
           </div>
-
-          {restored ? (
-            <p className="mt-2 text-[11px] text-muted">
-              已恢复上次的本地草稿（只存在这台设备）。
-            </p>
-          ) : null}
 
           <textarea
             value={markdown}
             onChange={(event) => setMarkdown(event.target.value)}
             spellCheck={false}
             aria-label="Markdown 正文"
-            className="mt-2 h-[460px] w-full resize-y border border-line bg-card p-4 font-mono text-[13px] leading-6 outline-none transition focus:border-accent"
+            className="min-h-0 w-full flex-1 resize-none bg-card p-4 font-mono text-[13px] leading-6 outline-none transition focus:border-accent"
           />
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-4 py-2.5">
             <ClipboardButton html={html} disabled={rendering} />
             <button
               type="button"
               onClick={() => setMarkdown(SAMPLE_MARKDOWN)}
-              className="inline-flex min-h-11 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              className="inline-flex min-h-9 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               恢复示例
             </button>
             <button
               type="button"
               onClick={() => setMarkdown("")}
-              className="inline-flex min-h-11 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              className="inline-flex min-h-9 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               清空
             </button>
@@ -264,61 +267,61 @@ export function TypesetWorkspace({
           {renderError ? (
             <p
               role="alert"
-              className="mt-3 border border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700"
+              className="shrink-0 border-t border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700"
             >
               {renderError}
             </p>
           ) : null}
         </div>
 
-        {/* 预览 */}
-        <div className="order-first lg:order-none">
-          <div className="flex items-center justify-between border-b border-rule pb-2">
+        {/* 预览：独立滚动，改值后往上翻也能看到 */}
+        <div className="flex min-h-0 flex-col">
+          <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2">
             <span className="eyebrow">实样预览</span>
             <span className="eyebrow">{dirty ? "已微调" : "原始"}</span>
           </div>
-          <div className="mt-4 bg-[#e8e3d7] p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto bg-[#e8e3d7] p-4">
             {html ? (
               <ThemePreview html={html} />
             ) : (
-              <div className="mx-auto flex h-[480px] w-full max-w-[390px] items-center justify-center bg-white text-xs text-muted">
+              <div className="mx-auto flex h-full min-h-[320px] w-full max-w-[390px] items-center justify-center bg-white text-xs text-muted">
                 {renderError ? "渲染失败" : "渲染中…"}
               </div>
             )}
           </div>
         </div>
 
-        {/* 微调面板 */}
-        <div className="min-w-0">
-          <TokenEditor
-            tokens={tokens}
-            onChange={setTokens}
-            onReset={() => setTokens(theme.tokens)}
-            dirty={dirty}
-          />
+        {/* 微调面板：整栏独立滚动，不再被 560px 截断 */}
+        <div className="flex min-h-0 min-w-0 flex-col">
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <TokenEditor
+              tokens={tokens}
+              onChange={setTokens}
+              onReset={() => setTokens(theme.tokens)}
+              dirty={dirty}
+            />
+          </div>
 
-          <div className="mt-4">
+          <div className="shrink-0 border-t border-line px-3 py-2">
             {user ? (
               <button
                 type="button"
                 onClick={requestSave}
                 disabled={saving}
-                className="h-11 w-full border border-rule bg-foreground text-sm font-medium text-background transition hover:bg-accent-strong disabled:opacity-60"
+                className="h-10 w-full border border-rule bg-foreground text-sm font-medium text-background transition hover:bg-accent-strong disabled:opacity-60"
               >
                 {variant ? "保存到我的风格" : "存成我的风格"}
               </button>
             ) : (
               <Link
                 href={`/login?next=/typeset/${theme.slug}`}
-                className="flex h-11 w-full items-center justify-center border border-rule bg-foreground text-sm font-medium text-background transition hover:bg-accent-strong"
+                className="flex h-10 w-full items-center justify-center border border-rule bg-foreground text-sm font-medium text-background transition hover:bg-accent-strong"
               >
                 登录后保存风格
               </Link>
             )}
-            <p className="mt-2 text-[10px] leading-4 text-muted">
-              {user
-                ? "保存后可以在「我的账号」里继续编辑，或投稿到画廊。"
-                : "未登录也能排版和微调，结果暂存在这台设备。"}
+            <p className="mt-1.5 text-[10px] leading-4 text-muted">
+              {user ? "保存后可继续编辑或投稿到画廊" : "未登录：结果暂存在这台设备"}
             </p>
           </div>
 

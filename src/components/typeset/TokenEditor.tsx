@@ -63,13 +63,13 @@ function ColorInput({
           value={swatch}
           onChange={(event) => onChange(event.target.value)}
           aria-label={`${label}颜色`}
-          className="h-8 w-9 shrink-0 cursor-pointer border-0 bg-transparent p-1"
+          className="h-10 w-10 shrink-0 cursor-pointer border-0 bg-transparent p-1"
         />
         <input
           type="text"
           value={value ?? ""}
           onChange={(event) => onChange(event.target.value)}
-          className="h-8 min-w-0 flex-1 border-l border-line bg-transparent px-2 font-mono text-[11px] outline-none focus:border-accent"
+          className="h-10 min-w-0 flex-1 border-l border-line bg-transparent px-2 font-mono text-[11px] outline-none focus:border-accent"
         />
       </div>
     </label>
@@ -97,12 +97,12 @@ function LengthInput({
           type="number"
           value={number}
           onChange={(event) => onChange(`${event.target.value}${unit}`)}
-          className="h-8 min-w-0 flex-1 bg-transparent px-2 font-mono text-[11px] outline-none focus:border-accent"
+          className="h-10 min-w-0 flex-1 bg-transparent px-2 font-mono text-[11px] outline-none focus:border-accent"
         />
         <select
           value={unit}
           onChange={(event) => onChange(`${number}${event.target.value}`)}
-          className="h-8 shrink-0 border-l border-line bg-transparent px-1 font-mono text-[11px] outline-none"
+          className="h-10 shrink-0 border-l border-line bg-transparent px-1 font-mono text-[11px] outline-none"
         >
           {units.map((item) => (
             <option key={item} value={item}>
@@ -124,7 +124,7 @@ function Group({
 }) {
   return (
     <details open className="border-b border-line py-3 last:border-b-0">
-      <summary className="cursor-pointer text-xs font-medium text-ink-soft">
+      <summary className="block w-full cursor-pointer py-2 text-xs font-medium text-ink-soft">
         {title}
       </summary>
       <div className="mt-3 grid grid-cols-2 gap-3">{children}</div>
@@ -141,20 +141,20 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
   }
 
   return (
-    <div className="border border-line bg-card">
+    <div className="bg-card">
       <div className="flex items-center justify-between border-b border-rule px-4 py-3">
         <span className="eyebrow">主题细节</span>
         <button
           type="button"
           onClick={onReset}
           disabled={!dirty}
-          className="text-[11px] text-muted transition hover:text-foreground disabled:opacity-40"
+          className="inline-flex min-h-9 items-center px-1 text-[11px] text-muted transition hover:text-foreground disabled:opacity-40"
         >
           恢复原样
         </button>
       </div>
 
-      <div className="max-h-[560px] overflow-y-auto px-4">
+      <div className="px-4">
         <Group title="正文">
           <label className="col-span-2 block">
             <span className="mb-1 block text-[11px] text-ink-soft">字体</span>
@@ -165,7 +165,7 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
                   draft.page.fontFamily = event.target.value;
                 })
               }
-              className="h-8 w-full border border-line bg-background px-2 text-[11px] outline-none focus:border-accent"
+              className="h-10 w-full border border-line bg-background px-2 text-[11px] outline-none focus:border-accent"
             >
               {FONT_STACKS.map((stack) => (
                 <option key={stack.label} value={stack.value}>
@@ -233,7 +233,7 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
                   draft.headings.h2.fontWeight = event.target.value;
                 })
               }
-              className="h-8 w-full border border-line bg-background px-2 text-[11px] outline-none focus:border-accent"
+              className="h-10 w-full border border-line bg-background px-2 text-[11px] outline-none focus:border-accent"
             >
               {FONT_WEIGHTS.map((weight) => (
                 <option key={weight} value={weight}>
