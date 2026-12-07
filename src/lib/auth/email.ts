@@ -75,6 +75,10 @@ export function safeNextPath(value: unknown, fallback = "/"): string {
     const base = "https://placeholder.invalid";
     const url = new URL(value, base);
     if (url.origin !== base) return fallback;
+    // 上面的 startsWith("//") 只看原始值；`/..//evil.com` 这类输入会被
+    // URL 归一化成 `//evil.com`，交给 router.replace 就是协议相对地址，
+    // 浏览器会跳到 evil.com。归一化之后必须再查一次。
+    if (url.pathname.startsWith("//")) return fallback;
     return url.pathname + url.search + url.hash;
   } catch {
     return fallback;

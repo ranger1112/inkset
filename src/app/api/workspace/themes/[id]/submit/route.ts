@@ -66,9 +66,25 @@ export async function POST(
     );
   }
 
-  const updated = await prisma.theme.update({
-    where: { id },
+  // 条件更新：并发撤回 / 重复提交时，只有第一次能把 draft|rejected 推成 pending
+  const moved = await prisma.theme.updateMany({
+    where: {
+      id,
+      ownerId: guard.session.user.id,
+      status: { in: ["draft", "rejected"] },
+    },
     data: { status: "pending" },
+  });
+
+  if (moved.count !== 1) {
+    return NextResponse.json(
+      { error: "主题状态已被改动，请刷新后重试" },
+      { status: 409 },
+    );
+  }
+
+  const updated = await prisma.theme.findUniqueOrThrow({
+    where: { id },
     select: { id: true, status: true, updatedAt: true },
   });
 

@@ -37,10 +37,15 @@ export function validateTokens(tokens: unknown): NextResponse | null {
   );
 }
 
+/** 与草稿保持一致的用户配额 */
+export const MAX_VARIANTS_PER_USER = 50;
+export const VARIANT_LIST_LIMIT = 50;
+
 export async function listVariants(userId: string) {
   return prisma.userVariant.findMany({
     where: { userId },
     orderBy: { updatedAt: "desc" },
+    take: VARIANT_LIST_LIMIT,
     select: {
       id: true,
       name: true,
@@ -57,10 +62,19 @@ export async function getVariant(userId: string, id: string) {
   });
 }
 
+export type CreateVariantResult =
+  | { ok: true; id: string }
+  | { ok: false; reason: "limit" };
+
 export async function createVariant(
   userId: string,
   input: VariantInput,
-): Promise<{ id: string }> {
+): Promise<CreateVariantResult> {
+  const total = await prisma.userVariant.count({ where: { userId } });
+  if (total >= MAX_VARIANTS_PER_USER) {
+    return { ok: false, reason: "limit" };
+  }
+
   const created = await prisma.userVariant.create({
     data: {
       userId,
@@ -70,7 +84,7 @@ export async function createVariant(
     },
     select: { id: true },
   });
-  return created;
+  return { ok: true, id: created.id };
 }
 
 /**

@@ -158,11 +158,15 @@ async function main() {
   // ── 清理 ──
   await prisma.theme.deleteMany({ where: { slug } });
   await prisma.user.deleteMany({ where: { email } });
-  await prisma.theme.updateMany({
-    where: { slug: seedThemes[1].slug },
-    data: { favorites: 0 },
-  });
-  await prisma.favorite.deleteMany({ where: { guestId: guestCookie } });
+  // guestCookie 可能是 null。`where: { guestId: null }` 会匹配所有登录用户
+  // 的收藏（它们的 guestId 就是 null），一次误操作能清空全库收藏。
+  if (guestCookie) {
+    await prisma.favorite.deleteMany({ where: { guestId: guestCookie } });
+    await prisma.theme.updateMany({
+      where: { slug: seedThemes[1].slug },
+      data: { favorites: 0 },
+    });
+  }
   console.log("cleanup done");
 }
 

@@ -68,8 +68,14 @@ export async function PUT(
   const theme = parsed.data;
 
   try {
-    const updated = await prisma.theme.update({
-      where: { id },
+    // 条件更新：上面的 canTransition 只是内存判断，读与写之间如果被并发
+    // 提交成 pending，无条件 update 会把已锁定的主题内容覆盖掉。
+    const moved = await prisma.theme.updateMany({
+      where: {
+        id,
+        ownerId: guard.session.user.id,
+        status: { in: ["draft", "rejected"] },
+      },
       data: {
         slug: theme.slug,
         name: theme.name,
@@ -87,6 +93,14 @@ export async function PUT(
       },
     });
 
+    if (moved.count !== 1) {
+      return NextResponse.json(
+        { error: "主题状态已被改动，请刷新后重试" },
+        { status: 409 },
+      );
+    }
+
+    const updated = await prisma.theme.findUniqueOrThrow({ where: { id } });
     return NextResponse.json({ theme: updated });
   } catch (error) {
     if (

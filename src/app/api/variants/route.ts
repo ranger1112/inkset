@@ -45,5 +45,12 @@ export async function POST(req: Request) {
   if (tokenError) return tokenError;
 
   const created = await createVariant(guard.session.user.id, parsed.data);
+  if (!created.ok) {
+    return NextResponse.json(
+      { error: "风格数量已达上限，请先删除一些旧风格" },
+      { status: 409 },
+    );
+  }
+
   return NextResponse.json({ id: created.id }, { status: 201 });
 }
