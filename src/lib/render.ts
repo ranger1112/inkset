@@ -238,13 +238,25 @@ export function renderMarkdown(
   renderer.list = function ({ ordered, start, items }: any) {
     const tag = ordered ? "ol" : "ul";
     const startAttr = ordered && start !== 1 ? ` start="${start}"` : "";
-    return `<${tag}${startAttr} style="${css(list)}">${items
+    // Tailwind 的 preflight 会把 ol/ul 的 list-style 清成 none，预览里编号和
+    // 圆点就没了；公众号编辑器也会重置。显式写死最稳。
+    const style = css({
+      ...list,
+      listStyleType: ordered ? "decimal" : "disc",
+      listStylePosition: "outside",
+    });
+    // 项目之间不留换行：复制到公众号时，松散标记偶尔会被当成空行
+    return `<${tag}${startAttr} style="${style}">${items
       .map((item: any) => this.listitem(item))
       .join("")}</${tag}>\n`;
   };
 
   renderer.listitem = function (item: any) {
-    return `<li style="${css(listItem)}">${this.parser.parse(item.tokens)}</li>\n`;
+    const body = this.parser.parse(item.tokens);
+    // 松散列表会把内容包成 <p>，在公众号里等于又加一层段间距。
+    // 列表项内部不需要段落语义，剥掉外层 <p> 即可。
+    const tight = body.replace(/^<p style="[^"]*">([\s\S]*?)<\/p>\n?$/, "$1");
+    return `<li style="${css(listItem)}">${tight}</li>`;
   };
 
   renderer.checkbox = function ({ checked }: any) {

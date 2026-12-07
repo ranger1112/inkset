@@ -153,6 +153,12 @@ export function useColumnResize(containerRef: React.RefObject<HTMLDivElement | n
     [containerRef],
   );
 
+  /** 收尾：清掉拖拽期间挂在 body 上的全局光标与选择锁 */
+  const releaseDragStyles = useCallback(() => {
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+  }, []);
+
   const endDrag = useCallback(
     (event: React.PointerEvent) => {
       const target = event.currentTarget as HTMLElement;
@@ -160,15 +166,41 @@ export function useColumnResize(containerRef: React.RefObject<HTMLDivElement | n
         target.releasePointerCapture(event.pointerId);
       }
       dragRef.current = null;
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
+      releaseDragStyles();
       setWidths((prev) => {
         persist(prev);
         return prev;
       });
     },
-    [persist],
+    [persist, releaseDragStyles],
   );
+
+  // 兜底：指针在窗口外松开、窗口失焦、或者分隔线在拖拽中被卸载（窄屏）
+  // 时，上面的 endDrag 不会触发。少了这一步，`cursor: col-resize` 和
+  // `user-select: none` 会一直挂在 body 上——编辑区看起来就像「鼠标不见了」。
+  useEffect(() => {
+    function release() {
+      if (!dragRef.current) return;
+      dragRef.current = null;
+      releaseDragStyles();
+      setWidths((prev) => {
+        persist(prev);
+        return prev;
+      });
+    }
+
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    window.addEventListener("blur", release);
+
+    return () => {
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+      window.removeEventListener("blur", release);
+      // 组件卸载时也要还原，否则切走页面后光标样式会留在 body 上
+      releaseDragStyles();
+    };
+  }, [persist, releaseDragStyles]);
 
   const reset = useCallback(() => {
     setWidths(DEFAULT_WIDTHS);

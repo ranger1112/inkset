@@ -10,23 +10,71 @@ const TTL_MS: Record<AuthTokenPurpose, number> = {
   reset_password: 30 * 60 * 1000,
 };
 
-const COPY: Record<
+export const COPY: Record<
   AuthTokenPurpose,
-  { path: string; subject: string; lead: string; tail: string }
+  {
+    path: string;
+    subject: string;
+    title: string;
+    intro: string;
+    points: string[];
+    footer: string;
+  }
 > = {
   verify_email: {
     path: "/verify-email",
     subject: "验证你的 Inkset 邮箱",
-    lead: "点下面的链接确认邮箱，验证后才能登录：",
-    tail: "链接 24 小时内有效。如果不是你本人操作，忽略这封邮件即可。",
+    title: "验证你的邮箱",
+    intro: "欢迎来到 Inkset。点击下面的链接确认邮箱，验证后即可登录。",
+    points: [
+      "验证后可以收藏主题、保存排版风格、投稿到画廊",
+      "链接 24 小时内有效，过期后可以在登录页重新发送",
+    ],
+    footer: "如果这不是你本人的操作，忽略这封邮件即可，你的邮箱不会被注册。",
   },
   reset_password: {
     path: "/reset-password",
     subject: "重置你的 Inkset 密码",
-    lead: "点下面的链接设置新密码：",
-    tail: "链接 30 分钟内有效。如果不是你本人操作，请立即修改密码。",
+    title: "重置密码",
+    intro: "我们收到了重置 Inkset 密码的请求。点击下面的链接设置新密码。",
+    points: [
+      "链接 30 分钟内有效",
+      "重置成功后，其它设备上的登录会立即失效",
+    ],
+    footer: "如果不是你本人操作，请忽略这封邮件，你的密码不会被改变。",
   },
 };
+
+/**
+ * 纯文本邮件正文。
+ *
+ * 故意不发 HTML：公众号主题库的用户多半用邮件客户端直接看链接，
+ * 纯文本既躲开 HTML 注入面，也不会在各类客户端里变形。
+ * 排版靠留白与分隔线，不靠样式。
+ */
+export function buildMailText(
+  copy: (typeof COPY)[AuthTokenPurpose],
+  url: string,
+): string {
+  return [
+    "Inkset · 公众号主题库",
+    "",
+    copy.title,
+    "",
+    copy.intro,
+    "",
+    "  " + url,
+    "",
+    "如果上面的链接点不开，把它整行复制到浏览器地址栏。",
+    "",
+    ...copy.points.map((point) => `· ${point}`),
+    "",
+    "————————————",
+    copy.footer,
+    "",
+    "Inkset · 为公众号排版挑一个顺眼的主题",
+  ].join("\n");
+}
 
 export type IssuedToken = {
   /** 只用于开发/测试的完整链接，生产环境不要返回给客户端 */
@@ -68,7 +116,7 @@ export async function issueAuthToken(
   await sendMail({
     to: email,
     subject: copy.subject,
-    text: [copy.lead, "", url, "", copy.tail].join("\n"),
+    text: buildMailText(copy, url),
   });
 
   return { url, expiresAt };
@@ -111,7 +159,7 @@ export async function issueAuthTokenDeferred(
   void sendMail({
     to: email,
     subject: copy.subject,
-    text: [copy.lead, "", url, "", copy.tail].join("\n"),
+    text: buildMailText(copy, url),
   }).catch((error: unknown) => {
     logger.error("auth.mail.deferred_failed", {
       message: errorMessage(error),

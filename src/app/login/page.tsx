@@ -90,7 +90,9 @@ function LoginForm() {
             type="email"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
-            autoComplete="email"
+            // 账号就是邮箱：写成 username，Chrome 的密码管理器才会把
+            // 这份凭据和注册时的那条对应起来
+            autoComplete="username"
             required
             className={inputClass}
           />

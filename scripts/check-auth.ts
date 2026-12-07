@@ -6,6 +6,7 @@ import {
   safeNextPath,
 } from "../src/lib/auth/email";
 import { buildMessage } from "../src/lib/auth/mailer";
+import { COPY, buildMailText } from "../src/lib/auth/token-issuance";
 import {
   OPAQUE_TOKEN_RE,
   createOpaqueToken,
@@ -300,6 +301,27 @@ async function main() {
   check("新窗口内可再次消费", (await quota.consume("q")).allowed);
 
   check("其他 key 不受影响", (await quota.check("other")).allowed);
+
+  // —— 验证邮件正文 ——
+  const verifyMail = buildMailText(
+    COPY.verify_email,
+    "https://example.com/verify-email?token=abc",
+  );
+  check("邮件含品牌抬头", verifyMail.includes("Inkset"));
+  check("邮件含标题", verifyMail.includes("验证你的邮箱"));
+  check("邮件含完整链接", verifyMail.includes("https://example.com/verify-email?token=abc"));
+  check("邮件含复制提示", verifyMail.includes("复制到浏览器地址栏"));
+  check("邮件含有效期说明", verifyMail.includes("24 小时"));
+  check("邮件含安全提示", verifyMail.includes("忽略这封邮件"));
+  check("邮件是纯文本", !/<[a-z][^>]*>/i.test(verifyMail));
+
+  const resetMail = buildMailText(
+    COPY.reset_password,
+    "https://example.com/reset-password?token=abc",
+  );
+  check("重置邮件标题正确", resetMail.includes("重置密码"));
+  check("重置邮件含 30 分钟有效期", resetMail.includes("30 分钟"));
+  check("重置邮件提示其它设备失效", resetMail.includes("立即失效"));
 
   if (failures > 0) {
     console.error(`${failures} 项失败`);

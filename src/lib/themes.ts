@@ -20,7 +20,7 @@ export const seedThemes: ThemeInput[] = [
         fontFamily: "Georgia, 'Times New Roman', serif",
         fontSize: "16px",
         lineHeight: "2",
-        padding: "34px 22px",
+        padding: "34px 0",
       },
       headings: {
         h1: {
@@ -180,7 +180,7 @@ export const seedThemes: ThemeInput[] = [
         fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
         fontSize: "16px",
         lineHeight: "1.9",
-        padding: "30px 22px",
+        padding: "30px 0",
       },
       headings: {
         h1: {
@@ -338,7 +338,7 @@ export const seedThemes: ThemeInput[] = [
         fontFamily: "Georgia, 'Times New Roman', serif",
         fontSize: "16px",
         lineHeight: "2.05",
-        padding: "36px 24px",
+        padding: "36px 0",
       },
       headings: {
         h1: {
@@ -499,7 +499,7 @@ export const seedThemes: ThemeInput[] = [
         fontFamily: "Georgia, 'Times New Roman', serif",
         fontSize: "16px",
         lineHeight: "1.95",
-        padding: "32px 22px",
+        padding: "32px 0",
       },
       headings: {
         h1: {
@@ -656,7 +656,7 @@ export const seedThemes: ThemeInput[] = [
         fontFamily: "Georgia, 'Times New Roman', serif",
         fontSize: "16px",
         lineHeight: "1.95",
-        padding: "32px 22px",
+        padding: "32px 0",
       },
       headings: {
         h1: {
