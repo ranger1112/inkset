@@ -8,6 +8,13 @@ import { ThemeFavoriteButton } from "@/components/ThemeFavoriteButton";
 import { ThemePreview } from "@/components/ThemePreview";
 import { TokenEditor } from "@/components/typeset/TokenEditor";
 import { useColumnResize } from "@/components/typeset/useColumnResize";
+import {
+  readStorage,
+  setTypesetQuery,
+  useArticleDraft,
+  writeStorage,
+  type CloudDraft,
+} from "@/components/typeset/useArticleDraft";
 import { ChevronLeftIcon } from "@/components/icons";
 import { renderMarkdown } from "@/lib/render";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
@@ -15,15 +22,7 @@ import { stableStringify } from "@/lib/stable-json";
 import { countWords } from "@/lib/word-count";
 import { tokensSchema, type ThemeTokens } from "@/lib/theme-schema";
 
-/** 本地草稿按主题分键：早期是一个全站共用的 key，换主题会串味 */
-const STORAGE_DRAFT_PREFIX = "inkset:draft:";
-const LEGACY_STORAGE_MARKDOWN = "inkset:studio-markdown";
 const STORAGE_VARIANT = "inkset:typeset-variant";
-
-/** 停止输入多久后写库 */
-const DRAFT_SAVE_DELAY = 1500;
-
-type SaveState = "idle" | "saving" | "saved" | "error";
 
 type BaseTheme = {
   slug: string;
@@ -56,29 +55,11 @@ const STATUS_STYLE: Record<string, string> = {
   taken_down: "bg-[#eee9e2] text-[#6b645c]",
 };
 
-/** localStorage 在隐私模式 / 禁用 cookie 时会直接抛错，统一包一层 */
-function readStorage(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
 /** 顶栏展示的保存时间，只要时分 */
 function formatClock(date: Date): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(
     date.getMinutes(),
   ).padStart(2, "0")}`;
-}
-
-function writeStorage(key: string, value: string | null) {
-  try {
-    if (value === null) window.localStorage.removeItem(key);
-    else window.localStorage.setItem(key, value);
-  } catch {
-    // 写不进去不影响使用
-  }
 }
 
 export function TypesetWorkspace({
@@ -87,6 +68,8 @@ export function TypesetWorkspace({
   initialFavorited,
   initialMarkdown,
   initialDraft,
+  requestedDraftId,
+  localId,
   variant,
   user,
 }: {
@@ -96,25 +79,20 @@ export function TypesetWorkspace({
   initialFavorited: boolean;
   initialMarkdown: string;
   /** 服务端草稿；未登录或没带 ?draft= 时为 null */
-  initialDraft: { id: string; markdown: string } | null;
+  initialDraft: CloudDraft | null;
+  requestedDraftId: string | null;
+  localId: string | null;
   variant: InitialVariant | null;
   user: { id: string; name: string } | null;
 }) {
   const router = useRouter();
-  const [markdown, setMarkdown] = useState(initialMarkdown);
-
-  // —— 草稿 ——
-  const [draftId, setDraftId] = useState<string | null>(initialDraft?.id ?? null);
-  // 已落库的内容，用来判断「有没有新改动」
-  const [savedMarkdown, setSavedMarkdown] = useState(initialMarkdown);
-  const [saveState, setSaveState] = useState<SaveState>("idle");
-  const [savedAt, setSavedAt] = useState<Date | null>(null);
-  const [draftError, setDraftError] = useState("");
+  const { markdown, dirty: dirtyMarkdown, ready, canUndo, conflict, unavailable, restored, saveState,
+    savedAt, draftError, changeMarkdown, resolveConflict, persistDraft, saveAsNew, loginWithDraft, loginHref } =
+    useArticleDraft(user?.id, theme.slug, initialMarkdown, initialDraft, requestedDraftId, localId);
   const [switching, setSwitching] = useState(false);
   // 当前正在编辑的风格。保存成功后要回写 id，否则再点保存会重复建副本。
   const [activeVariant, setActiveVariant] = useState<InitialVariant | null>(variant);
   const [tokens, setTokens] = useState<ThemeTokens>(variant?.tokens ?? theme.tokens);
-  const [restored, setRestored] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -129,54 +107,21 @@ export function TypesetWorkspace({
   const { widths, onPointerDown, onPointerMove, onPointerUp, reset } =
     useColumnResize(gridRef);
 
-  // 挂载后再读本地草稿，避免服务端与客户端首帧不一致
   useEffect(() => {
-    if (restoredRef.current) return;
+    if (restoredRef.current || variant) return;
     restoredRef.current = true;
-
-    const localKey = `${STORAGE_DRAFT_PREFIX}${theme.slug}`;
-    let saved = readStorage(localKey);
-
-    // 早期版本全站共用一个 key。第一次打开时把内容采纳到当前主题，
-    // 然后删掉旧 key——既不丢历史内容，也不会继续串到别的主题上。
-    if (!saved) {
-      const legacy = readStorage(LEGACY_STORAGE_MARKDOWN);
-      if (legacy) {
-        saved = legacy;
-        writeStorage(localKey, legacy);
-        writeStorage(LEGACY_STORAGE_MARKDOWN, null);
-      }
-    }
-
     const savedVariant = readStorage(STORAGE_VARIANT);
-    if (!saved && !savedVariant) return;
-
-    queueMicrotask(() => {
-      // 服务端草稿优先级最高：已登录且带了 ?draft= 时不用本地覆盖
-      if (saved && !initialDraft) {
-        setMarkdown(saved);
-        setSavedMarkdown(saved);
+    if (!savedVariant) return;
+    try {
+      const parsed = JSON.parse(savedVariant) as { slug?: string; tokens?: ThemeTokens };
+      if (parsed.slug === theme.slug && parsed.tokens) {
+        const savedTokens = parsed.tokens;
+        queueMicrotask(() => setTokens(savedTokens));
       }
-      // 已经带着服务端风格进来时，本地缓存不该覆盖它
-      if (savedVariant && !variant) {
-        try {
-          const parsed = JSON.parse(savedVariant) as {
-            slug?: string;
-            tokens?: ThemeTokens;
-          };
-          if (parsed.slug === theme.slug && parsed.tokens) setTokens(parsed.tokens);
-        } catch {
-          // 损坏的本地缓存直接忽略
-        }
-      }
-      setRestored(true);
-    });
-  }, [theme.slug, variant, initialDraft]);
-
-  // 本地始终留一份：游客靠它，登录用户断网时也能兜底
-  useEffect(() => {
-    writeStorage(`${STORAGE_DRAFT_PREFIX}${theme.slug}`, markdown);
-  }, [markdown, theme.slug]);
+    } catch {
+      // 损坏的风格缓存直接忽略
+    }
+  }, [theme.slug, variant]);
 
   // 微调结果同时存本地：未登录用户下次回来还能接着调。
   // 基准是「当前风格的 tokens」而不是「原主题 tokens」——
@@ -225,11 +170,9 @@ export function TypesetWorkspace({
   const html = rendered.html;
   const words = useMemo(() => countWords(markdown), [markdown]);
 
-  // ── 草稿自动保存 ──────────────────────────────────────
-  const dirtyMarkdown = markdown !== savedMarkdown;
-
-  const saveLabel =
-    saveState === "saving"
+  const saveLabel = unavailable ? "云端草稿不可用" : conflict
+    ? "待选择版本"
+    : saveState === "saving"
       ? "保存中…"
       : saveState === "error"
         ? "保存失败"
@@ -239,123 +182,22 @@ export function TypesetWorkspace({
             ? `已保存 ${formatClock(savedAt)}`
             : "自动保存";
 
-  /**
-   * 把当前内容落到服务端。
-   *
-   * @param themeSlugForSave 这次要记录的主题——切换主题时传新主题，
-   *   保证草稿在跳转后仍记得自己该用哪套 tokens 渲染。
-   * @returns 草稿 id；没有可保存内容或保存失败时返回 null。
-   */
-  async function persistDraft(themeSlugForSave: string): Promise<string | null> {
-    if (!user) return null;
-    // 既没有草稿、内容也和基线一致：没必要凭空造一条
-    if (!draftId && !dirtyMarkdown) return null;
-
-    setSaveState("saving");
-    setDraftError("");
-
-    try {
-      const body = JSON.stringify({ markdown, themeSlug: themeSlugForSave });
-
-      if (!draftId) {
-        const response = await fetch("/api/drafts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body,
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          setSaveState("error");
-          setDraftError(
-            typeof data.error === "string" ? data.error : "草稿保存失败",
-          );
-          return null;
-        }
-
-        const id = typeof data.id === "string" ? data.id : null;
-        if (id) {
-          setDraftId(id);
-          // 地址栏跟上草稿 id，刷新后还能落回同一篇
-          window.history.replaceState(
-            null,
-            "",
-            `/typeset/${theme.slug}?draft=${id}`,
-          );
-        }
-        setSavedMarkdown(markdown);
-        setSaveState("saved");
-        setSavedAt(new Date());
-        return id;
-      }
-
-      const response = await fetch(`/api/drafts/${draftId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body,
-      });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        setSaveState("error");
-        setDraftError(
-          typeof data.error === "string" ? data.error : "草稿保存失败",
-        );
-        return null;
-      }
-
-      setSavedMarkdown(markdown);
-      setSaveState("saved");
-      setSavedAt(new Date());
-      return draftId;
-    } catch (error) {
-      setSaveState("error");
-      setDraftError(error instanceof Error ? error.message : String(error));
-      return null;
-    }
-  }
-
-  // 定时器回调里要拿到最新的闭包，但把 persistDraft 放进依赖会让
-  // 每次输入都重置计时。用 ref 承接最新实现，effect 只依赖内容本身。
-  const persistRef = useRef(persistDraft);
-  useEffect(() => {
-    persistRef.current = persistDraft;
-  });
-
-  useEffect(() => {
-    if (!user || !dirtyMarkdown) return;
-
-    const timer = setTimeout(() => {
-      void persistRef.current(theme.slug);
-    }, DRAFT_SAVE_DELAY);
-
-    return () => clearTimeout(timer);
-  }, [markdown, dirtyMarkdown, user, theme.slug, draftId]);
-
-  // Ctrl/Cmd + S 立即保存：写作的人会本能按这个组合
-  useEffect(() => {
-    if (!user) return;
-
-    function onKeyDown(event: KeyboardEvent) {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") {
-        return;
-      }
-      // 拦住浏览器的「另存为网页」
-      event.preventDefault();
-      void persistRef.current(theme.slug);
-    }
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [user, theme.slug]);
-
-  /** 换主题：先把内容存到新主题名下，再跳转 */
   async function switchTheme(nextSlug: string) {
-    if (nextSlug === theme.slug || switching) return;
+    if (nextSlug === theme.slug || switching || conflict || unavailable) return;
     setSwitching(true);
-    const id = await persistRef.current(nextSlug);
-    const query = id ? `?draft=${id}` : "";
-    router.push(`/typeset/${nextSlug}${query}`);
+    const saved = await persistDraft(nextSlug);
+    if (!saved.ok) {
+      setSwitching(false);
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.pathname = `/typeset/${nextSlug}`;
+    // 风格仅适用于当前主题；其余查询参数和文章随主题切换。
+    url.searchParams.delete("variant");
+    if (saved.id) url.searchParams.set("draft", saved.id);
+    else url.searchParams.delete("draft");
+    router.push(url.pathname + url.search + url.hash);
   }
-
 
   async function save(mode: "create" | "update") {
     setSaving(true);
@@ -404,13 +246,7 @@ export function TypesetWorkspace({
         };
         setActiveVariant(created.id ? created : null);
         // 地址栏跟上，刷新后还能落回同一个风格；不触发重新渲染
-        if (created.id && typeof window !== "undefined") {
-          window.history.replaceState(
-            null,
-            "",
-            `/typeset/${theme.slug}?variant=${created.id}`,
-          );
-        }
+        if (created.id) setTypesetQuery("variant", created.id);
         setSaveNotice("已保存到「我的风格」");
       }
 
@@ -478,7 +314,7 @@ export function TypesetWorkspace({
             <select
               value={theme.slug}
               onChange={(event) => void switchTheme(event.target.value)}
-              disabled={switching}
+              disabled={!ready || switching || conflict || unavailable}
               aria-label="切换主题"
               title="换一个主题渲染这篇内容"
               className="h-9 max-w-[9rem] shrink-0 border border-line bg-background px-2 text-xs text-ink-soft outline-none transition focus:border-accent disabled:opacity-50"
@@ -518,8 +354,8 @@ export function TypesetWorkspace({
                 </span>
                 <button
                   type="button"
-                  onClick={() => void persistDraft(theme.slug)}
-                  disabled={saveState === "saving" || !dirtyMarkdown}
+                  onClick={() => void persistDraft()}
+                  disabled={unavailable || conflict || switching || saveState === "saving" || !dirtyMarkdown}
                   title="保存草稿（Ctrl/Cmd + S）"
                   className="h-9 shrink-0 border border-line px-2.5 text-[11px] text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
                 >
@@ -528,7 +364,9 @@ export function TypesetWorkspace({
               </span>
             ) : (
               <Link
-                href={`/login?next=/typeset/${theme.slug}`}
+                href={loginHref}
+                onClick={loginWithDraft}
+                onAuxClick={loginWithDraft}
                 className="hidden text-muted underline underline-offset-4 transition hover:text-foreground sm:inline"
               >
                 登录后可跨设备保存
@@ -562,9 +400,31 @@ export function TypesetWorkspace({
             ) : null}
           </div>
 
+          {unavailable ? (
+            <div role="status" className="border-b border-line bg-card px-4 py-2 text-xs text-ink-soft">
+              <p>云端草稿不可用。本机正文仍可编辑，另存后可继续同步。</p>
+              <button type="button" onClick={saveAsNew} className="min-h-9 underline underline-offset-4">
+                另存为新草稿
+              </button>
+            </div>
+          ) : null}
+          {conflict ? (
+            <div role="status" className="border-b border-line bg-card px-4 py-2 text-xs text-ink-soft">
+              <p>云端正文有更新，编辑框显示云端版本。这台设备还有一份未同步的正文。</p>
+              <div className="mt-1 flex gap-4">
+                <button type="button" onClick={() => resolveConflict(true)} className="min-h-9 underline underline-offset-4">
+                  恢复本地版本
+                </button>
+                <button type="button" onClick={() => resolveConflict(false)} className="min-h-9 underline underline-offset-4">
+                  保留云端版本
+                </button>
+              </div>
+            </div>
+          ) : null}
           <textarea
             value={markdown}
-            onChange={(event) => setMarkdown(event.target.value)}
+            readOnly={!ready || switching || conflict}
+            onChange={(event) => changeMarkdown(event.target.value)}
             spellCheck={false}
             aria-label="Markdown 正文"
             className="min-h-[340px] w-full flex-1 resize-none bg-card p-4 font-mono text-[13px] leading-6 outline-none transition focus:border-accent lg:min-h-0"
@@ -574,18 +434,31 @@ export function TypesetWorkspace({
             <ClipboardButton html={html} />
             <button
               type="button"
-              onClick={() => setMarkdown(SAMPLE_MARKDOWN)}
+              disabled={!ready || switching || conflict}
+              onClick={() => changeMarkdown(SAMPLE_MARKDOWN, "replace")}
               className="inline-flex min-h-9 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               恢复示例
             </button>
             <button
               type="button"
-              onClick={() => setMarkdown("")}
+              disabled={!ready || switching || conflict}
+              onClick={() => changeMarkdown("", "replace")}
               className="inline-flex min-h-9 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               清空
             </button>
+            {canUndo ? (
+              <button
+                type="button"
+                disabled={!ready || switching || conflict}
+                onClick={() => changeMarkdown("", "undo")}
+                title="恢复上次替换前的正文"
+                className="inline-flex min-h-9 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                撤销
+              </button>
+            ) : null}
           </div>
 
           {rendered.error ? (
@@ -606,7 +479,7 @@ export function TypesetWorkspace({
               {user ? (
                 <button
                   type="button"
-                  onClick={() => void persistDraft(theme.slug)}
+                  onClick={() => void persistDraft()}
                   className="ml-2 underline underline-offset-4"
                 >
                   重试

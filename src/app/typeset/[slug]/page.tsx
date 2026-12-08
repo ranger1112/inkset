@@ -55,10 +55,13 @@ export default async function TypesetPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ variant?: string; draft?: string }>;
+  searchParams: Promise<{ variant?: string; draft?: string; local?: string }>;
 }) {
   const { slug } = await params;
-  const { variant: variantId, draft: draftId } = await searchParams;
+  const query = await searchParams;
+  const variantId = typeof query.variant === "string" ? query.variant : null;
+  const draftId = typeof query.draft === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(query.draft) ? query.draft : null;
+  const localId = typeof query.local === "string" && /^[a-f\d]{32}$/.test(query.local) ? query.local : null;
 
   const theme = await prisma.theme.findUnique({
     where: { slug },
@@ -118,13 +121,8 @@ export default async function TypesetPage({
   }
 
   // 带 ?draft=<id> 时载入用户自己的草稿；归属不符就当作没有
-  let initialDraft: { id: string; markdown: string } | null = null;
-  if (draftId && session) {
-    const draft = await getDraft(session.user.id, draftId);
-    if (draft) {
-      initialDraft = { id: draft.id, markdown: draft.markdown };
-    }
-  }
+  const draft = draftId && session ? await getDraft(session.user.id, draftId) : null;
+  const initialDraft = draft ? { ...draft, updatedAt: draft.updatedAt.toISOString() } : null;
 
   // 主题切换下拉的数据源：只列已发布主题，按名字排序
   const themes = await prisma.theme.findMany({
@@ -135,6 +133,7 @@ export default async function TypesetPage({
 
   return (
     <TypesetWorkspace
+      key={`${session?.user.id ?? "guest"}:${draftId ?? localId ?? "new"}:${theme.slug}`}
       theme={{
         slug: theme.slug,
         name: theme.name,
@@ -148,6 +147,8 @@ export default async function TypesetPage({
       initialFavorited={initialFavorited}
       initialMarkdown={initialDraft?.markdown ?? SAMPLE_MARKDOWN}
       initialDraft={initialDraft}
+      requestedDraftId={draftId}
+      localId={localId}
       variant={initialVariant}
       user={session ? { id: session.user.id, name: session.user.name } : null}
     />

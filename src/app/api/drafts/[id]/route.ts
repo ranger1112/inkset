@@ -41,6 +41,11 @@ export async function PATCH(
   const guard = await requireUser();
   if (!guard.ok) return guard.response;
 
+  const ownerId = req.headers.get("x-draft-owner");
+  if (ownerId && ownerId !== guard.session.user.id) {
+    return NextResponse.json({ error: "登录账号已更换，请刷新页面" }, { status: 409 });
+  }
+
   const { id } = await params;
   const bodyResult = await readJsonObjectBody(req, MAX_DRAFT_BODY_BYTES);
   if (!bodyResult.ok) return bodyResult.response;
@@ -55,6 +60,9 @@ export async function PATCH(
 
   const result = await updateDraft(guard.session.user.id, id, parsed.data);
   if (!result.ok) {
+    if (result.current) {
+      return NextResponse.json({ current: result.current }, { status: 409 });
+    }
     return NextResponse.json({ error: "草稿不存在" }, { status: 404 });
   }
 

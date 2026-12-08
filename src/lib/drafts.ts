@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { SLUG_REGEX } from "@/lib/theme-schema";
@@ -40,9 +41,12 @@ export const draftInputSchema = z.object({
     .max(60),
 });
 
-export const draftPatchSchema = draftInputSchema.partial();
-
-export type DraftInput = z.infer<typeof draftInputSchema>;
+export const draftCreateSchema = draftInputSchema.extend({
+  creationKey: z.string().regex(/^[a-f\d]{32}$/).optional(),
+});
+export const draftPatchSchema = draftInputSchema.partial().extend({
+  baseUpdatedAt: z.iso.datetime().optional(),
+});
 
 export type DraftSummary = {
   id: string;
@@ -129,51 +133,43 @@ export async function countDrafts(userId: string): Promise<number> {
   return prisma.articleDraft.count({ where: { userId } });
 }
 
-export type CreateDraftResult =
-  | { ok: true; id: string }
-  | { ok: false; reason: "limit" };
-
-export async function createDraft(
-  userId: string,
-  input: DraftInput,
-): Promise<CreateDraftResult> {
-  const total = await countDrafts(userId);
-  if (total >= MAX_DRAFTS_PER_USER) return { ok: false, reason: "limit" };
-
-  const created = await prisma.articleDraft.create({
-    data: {
-      userId,
-      themeSlug: input.themeSlug,
-      markdown: input.markdown,
-    },
-    select: { id: true },
-  });
-
-  return { ok: true, id: created.id };
+export async function createDraft(userId: string, input: z.infer<typeof draftCreateSchema>) {
+  const { creationKey, ...article } = input;
+  // 同一账号、同一篇本地新稿在超时或刷新后重试，仍对应同一个主键。
+  const id = creationKey && createHash("sha256").update(`${userId}:${creationKey}`).digest("hex");
+  const select = { id: true, updatedAt: true } as const;
+  const data = { ...article, userId };
+  if ((await countDrafts(userId)) < MAX_DRAFTS_PER_USER) {
+    if (!id) return prisma.articleDraft.create({ data, select });
+    const [created] = await prisma.articleDraft.createManyAndReturn({
+      data: { ...data, id },
+      skipDuplicates: true,
+      select,
+    });
+    if (created) return created;
+  }
+  if (!id) return null;
+  const existing = await getDraft(userId, id);
+  if (!existing) return null;
+  return { id, updatedAt: existing.updatedAt, existing };
 }
 
-/** 先查归属再写：Prisma 的 update 只按主键，不校验 userId */
 export async function updateDraft(
   userId: string,
   id: string,
-  patch: Partial<DraftInput>,
-): Promise<{ ok: true; updatedAt: Date } | { ok: false }> {
-  const existing = await prisma.articleDraft.findFirst({
-    where: { id, userId },
-    select: { id: true },
-  });
-  if (!existing) return { ok: false };
-
-  const updated = await prisma.articleDraft.update({
-    where: { id },
-    data: {
-      ...(patch.markdown !== undefined ? { markdown: patch.markdown } : {}),
-      ...(patch.themeSlug !== undefined ? { themeSlug: patch.themeSlug } : {}),
-    },
+  patch: z.infer<typeof draftPatchSchema>,
+) {
+  const { baseUpdatedAt, ...data } = patch;
+  const base = baseUpdatedAt ? new Date(baseUpdatedAt) : undefined;
+  const [updated] = await prisma.articleDraft.updateManyAndReturn({
+    where: { id, userId, updatedAt: base },
+    // 同一毫秒的连续保存也需要不同的版本号，旧请求才能正确识别冲突。
+    data: { ...data, updatedAt: new Date(Math.max(Date.now(), base ? base.getTime() + 1 : 0)) },
     select: { updatedAt: true },
   });
-
-  return { ok: true, updatedAt: updated.updatedAt };
+  if (updated) return { ok: true as const, updatedAt: updated.updatedAt };
+  const current = await getDraft(userId, id);
+  return { ok: false as const, current };
 }
 
 export async function deleteDraft(
