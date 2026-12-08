@@ -124,6 +124,16 @@ jobs:
         env:
           E2E_BASE_URL: http://127.0.0.1:3000
 
+      - name: End-to-end tests (draft recovery and undo)
+        run: npx tsx scripts/e2e-draft-recovery.ts
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+
+      - name: End-to-end tests (WeChat clipboard)
+        run: npx tsx scripts/e2e-wechat-copy.ts
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+
       - name: Upload server log on failure
         if: failure()
         uses: actions/upload-artifact@v4
