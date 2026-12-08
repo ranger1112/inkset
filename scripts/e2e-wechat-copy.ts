@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { load } from "cheerio";
-import puppeteer, { type Browser } from "puppeteer-core";
+import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import { seedThemes } from "../src/lib/themes";
 
 const base = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 const slug = "vermilion-seal";
@@ -17,9 +18,96 @@ const markdown = [
   "3. **先做**：检查", "   - 子项", "4. [x] 完成", "", "另一组", "",
   "0. 从零开始", "1. 下一项", "", "段落和换行", "",
   "- **多段**：首段", "", "  第二段。", "", "- 作者手动  ", "  换行。", "",
-  "- **示例**：保留代码", "  ```text", "  a  b", "  c", "  ```", "", "结束。",
+  "- **示例**：保留代码", "  ```text", "  a  b", "  c", "  ```", "", "> 引用保留左右留白。", "", "结束。",
 ].join("\n");
 const normalize = (s: string) => s.replaceAll("\u00a0", " ").replace(/\r\n/g, "\n");
+
+async function copyAndPaste(page: Page) {
+  // 上次复制的成功提示会保留 2200ms；先等回到 idle，再等本次复制完成。
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent.trim() === "复制到公众号"));
+  await page.locator("button::-p-text(复制到公众号)").click();
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent.includes("已复制")));
+
+  // 真正按下粘贴快捷键，从浏览器交给接收方的事件中读取两种 MIME。
+  await page.evaluate(() => {
+    document.getElementById("paste-target")?.remove();
+    const target = document.createElement("div");
+    target.id = "paste-target";
+    target.contentEditable = "true";
+    target.addEventListener("paste", event => {
+      target.dataset.html = event.clipboardData?.getData("text/html");
+      target.dataset.plain = event.clipboardData?.getData("text/plain");
+      event.preventDefault();
+    }, { once: true });
+    document.body.append(target);
+    target.focus();
+  });
+  const modifier = process.platform === "darwin" ? "Meta" : "Control";
+  await page.keyboard.down(modifier);
+  await page.keyboard.press("v");
+  await page.keyboard.up(modifier);
+  const target = await page.waitForSelector("#paste-target[data-html][data-plain]");
+  assert.ok(target);
+  const { html, plain } = await target.evaluate(el => ({ html: el.getAttribute("data-html"), plain: el.getAttribute("data-plain") }));
+  assert.ok(html && plain);
+  return { target, html, plain };
+}
+
+async function checkPagePadding(page: Page, vertical: string, horizontal: string) {
+  const preview = await page.$eval(".theme-preview-content > section", root => {
+    const style = getComputedStyle(root);
+    const inline = (root as HTMLElement).style;
+    return {
+      inlinePadding: [inline.paddingTop, inline.paddingRight, inline.paddingBottom, inline.paddingLeft],
+      horizontalPadding: [style.paddingLeft, style.paddingRight],
+      verticalPadding: [style.paddingTop, style.paddingBottom],
+      background: style.backgroundColor,
+      nestedPadding: [...root.querySelectorAll("blockquote, pre")].map(node => {
+        const block = node.tagName === "PRE" ? node.parentElement : node;
+        if (!block) throw new Error("缺少代码块容器");
+        const inset = getComputedStyle(block);
+        return [inset.paddingTop, inset.paddingRight, inset.paddingBottom, inset.paddingLeft];
+      }),
+      width: root.getBoundingClientRect().width,
+      hostWidth: root.parentElement?.getBoundingClientRect().width,
+    };
+  });
+  assert.deepEqual(preview.inlinePadding, [vertical, horizontal, vertical, horizontal], "预览 HTML 应保留原始 tokens 边距");
+  assert.deepEqual(preview.horizontalPadding, ["20px", "20px"], "网页预览应保留左右留白");
+  assert.deepEqual(preview.verticalPadding, [vertical, vertical], "预览不应改变上下边距");
+  assert.equal(preview.width, preview.hostWidth, "文章背景应铺满预览纸张，不产生外层白边");
+
+  const copied = await copyAndPaste(page);
+  const geometry = await copied.target.evaluate((el, fragment) => {
+    const receiver = el as HTMLDivElement;
+    receiver.style.cssText = "position:fixed;left:0;top:0;width:393px;box-sizing:border-box;padding:0 20px;background:white";
+    receiver.innerHTML = fragment;
+    const root = receiver.firstElementChild;
+    const paragraph = root?.querySelector(":scope > p");
+    if (!root || !paragraph) throw new Error("缺少剪贴板根节点或正文段落");
+    const style = getComputedStyle(root);
+    return {
+      horizontalPadding: [style.paddingLeft, style.paddingRight],
+      horizontalMargin: [style.marginLeft, style.marginRight],
+      verticalPadding: [style.paddingTop, style.paddingBottom],
+      paragraphWidth: paragraph.getBoundingClientRect().width,
+      background: style.backgroundColor,
+      nestedPadding: [...root.querySelectorAll("blockquote, pre")].map(node => {
+        const block = node.tagName === "PRE" ? node.parentElement : node;
+        if (!block) throw new Error("缺少代码块容器");
+        const inset = getComputedStyle(block);
+        return [inset.paddingTop, inset.paddingRight, inset.paddingBottom, inset.paddingLeft];
+      }),
+    };
+  }, copied.html);
+  assert.deepEqual(geometry.horizontalPadding, ["0px", "0px"], "仅剪贴板清除文章根节点左右 padding");
+  assert.deepEqual(geometry.horizontalMargin, ["0px", "0px"], "剪贴板文章不应额外缩窄公众号正文");
+  assert.deepEqual(geometry.verticalPadding, [vertical, vertical], "复制应保留上下边距");
+  assert.equal(geometry.paragraphWidth, 353, "393px 接收区扣除宿主左右各 20px 后，正文应占满 353px");
+  assert.equal(geometry.background, preview.background, "复制应保留文章背景");
+  assert.deepEqual(geometry.nestedPadding, preview.nestedPadding, "复制不应改变内层代码块、引用的边距");
+  return { ...copied, background: geometry.background };
+}
 
 async function checkCopy(browser: Browser, fallback: boolean) {
   const context = await browser.createBrowserContext();
@@ -32,30 +120,7 @@ async function checkCopy(browser: Browser, fallback: boolean) {
     }, markdown, slug, fallback);
     await page.goto(`${base}/typeset/${slug}`, { waitUntil: "load" });
     await page.waitForFunction(() => [...document.querySelectorAll("ul > li")].some(li => li.textContent.includes("额度用尽且厂商给了重置时间")));
-    await page.locator("button::-p-text(复制到公众号)").click();
-    await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent.includes("列表已转为段落")));
-
-    // 真正按下粘贴快捷键，从浏览器交给接收方的事件中读取两种 MIME。
-    await page.evaluate(() => {
-      const target = document.createElement("div");
-      target.id = "paste-target";
-      target.contentEditable = "true";
-      target.addEventListener("paste", event => {
-        target.dataset.html = event.clipboardData?.getData("text/html");
-        target.dataset.plain = event.clipboardData?.getData("text/plain");
-        event.preventDefault();
-      }, { once: true });
-      document.body.append(target);
-      target.focus();
-    });
-    const modifier = process.platform === "darwin" ? "Meta" : "Control";
-    await page.keyboard.down(modifier);
-    await page.keyboard.press("v");
-    await page.keyboard.up(modifier);
-    const target = await page.waitForSelector("#paste-target[data-html][data-plain]");
-    assert.ok(target);
-    const { html, plain } = await target.evaluate(el => ({ html: el.getAttribute("data-html"), plain: el.getAttribute("data-plain") }));
-    assert.ok(html && plain);
+    const { target, html, plain } = await checkPagePadding(page, "32px", "0px");
     const $ = load(html);
     assert.equal($("ul, ol, li").length, 0, "微信剪贴板中的要点应使用带文字标记的段落");
     const rows = $("p").map((_, row) => normalize($(row).text()).trim()).get();
@@ -122,6 +187,59 @@ async function checkCopy(browser: Browser, fallback: boolean) {
   }
 }
 
+/** 缓存边距原样保留；网页预览与公众号剪贴板各自使用接收方的左右留白。 */
+async function checkPreviewAndClipboardPadding(browser: Browser, fallback: boolean) {
+  const theme = seedThemes.find(t => t.slug === slug);
+  assert.ok(theme, `缺少种子主题 ${slug}`);
+  const cached = {
+    slug,
+    tokens: {
+      ...theme.tokens,
+      page: { ...theme.tokens.page, padding: "34px 22px", background: "#123456" },
+    },
+  };
+  const context = await browser.createBrowserContext();
+  try {
+    await context.overridePermissions(new URL(base).origin, ["clipboard-read", "clipboard-write", "clipboard-sanitized-write"]);
+    const page = await context.newPage();
+    await page.evaluateOnNewDocument((text, slug, cache, fallback) => {
+      localStorage.setItem(`inkset:draft:${slug}`, text);
+      localStorage.setItem("inkset:typeset-variant", cache);
+      if (fallback) Object.defineProperty(window, "ClipboardItem", { value: undefined });
+    }, markdown, slug, JSON.stringify(cached), fallback);
+    await page.goto(`${base}/typeset/${slug}`, { waitUntil: "load" });
+    await page.waitForFunction(() => [...document.querySelectorAll("ul > li")].some(li => li.textContent.includes("额度用尽且厂商给了重置时间")));
+    // 无列表场景沿用 34px 22px 缓存，确保它也经过剪贴板边距处理。
+    for (const scenario of ["cached", "no-list", "reset"]) {
+      if (scenario === "cached") {
+        await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="页面背景颜色"]')?.value === "#123456");
+      } else if (scenario === "reset") {
+        await page.locator("button::-p-text(恢复原样)").click();
+        await page.waitForFunction(() => localStorage.getItem("inkset:typeset-variant") === null && [...document.querySelectorAll("button")].some(b => b.textContent.trim() === "恢复原样" && b.disabled));
+      } else {
+        await page.locator('textarea[aria-label="Markdown 正文"]').fill("## 普通文章\n\n没有列表的正文。");
+        await page.waitForFunction(() => document.querySelector(".theme-preview-content > section > p")?.textContent === "没有列表的正文。");
+      }
+      const { target, html, background } = await checkPagePadding(page, scenario === "reset" ? "32px" : "34px", scenario === "reset" ? "0px" : "22px");
+      if (scenario !== "reset") {
+        const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("inkset:typeset-variant") ?? "null"));
+        assert.deepEqual(saved, cached, "预览和复制都不应重写缓存中的 tokens");
+        assert.equal(background, "rgb(18, 52, 86)", "缓存的背景微调应保留");
+      } else {
+        assert.equal(background, "rgb(255, 254, 251)", "恢复原样应使用主题背景");
+      }
+      if (scenario === "no-list") {
+        assert.equal(load(html)("ul, ol, li").length, 0);
+        assert.ok(html.includes("没有列表的正文。"), "无列表文章也应输出处理后的剪贴板 HTML");
+      }
+      await target.evaluate(el => el.remove());
+    }
+    console.log(`PASS ${fallback ? "兼容复制" : "ClipboardItem"}：预览左右 20px，缓存 tokens 原样保留；缓存、reset 和无列表文章的复制左右均为 0，393px 接收区正文宽 353px`);
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   const executablePath = [process.env.CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/chromium",
     "C:/Program Files/Google/Chrome/Application/chrome.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -131,6 +249,8 @@ async function main() {
   try {
     await checkCopy(browser, false);
     await checkCopy(browser, true);
+    await checkPreviewAndClipboardPadding(browser, false);
+    await checkPreviewAndClipboardPadding(browser, true);
   } finally {
     await browser.close();
   }
