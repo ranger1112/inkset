@@ -1,13 +1,77 @@
-/**
- * 把 HTML 写进剪贴板。
- *
- * 微信公众号编辑器只认富文本粘贴，因此必须同时写 text/html 和 text/plain：
- * - 支持 ClipboardItem 的浏览器直接写多格式
- * - 否则退回到 contenteditable + execCommand("copy") 的老办法
- */
-export async function copyRichHtml(html: string): Promise<boolean> {
-  const plain = stripTags(html);
+/** 用文字标记和普通段落导出列表，避免公众号在列表项里把加粗标题与说明拆行。 */
+function wechatClipboardContent(source: string) {
+  const template = document.createElement("template");
+  template.innerHTML = source;
+  const lists = Array.from(template.content.querySelectorAll<HTMLOListElement | HTMLUListElement>("ol, ul"));
+  // 先处理子列表。外层缩进和主题边距留在各自的 section 上，自然保留嵌套层级。
+  const paragraphBreaks: Element[] = [];
+  for (const list of lists.reverse()) {
+    const group = document.createElement("section");
+    group.style.margin = list.style.margin;
+    group.style.paddingLeft = list.style.paddingLeft;
+    const ordered = list.tagName === "OL";
+    const start = ordered ? Number(list.getAttribute("start") ?? 1) : 1;
+    for (const [index, item] of Array.from(list.children).entries()) {
+      if (item.tagName === "LI") {
+        appendListItem(group, item as HTMLLIElement, ordered ? `${start + index}. ` : "• ", paragraphBreaks);
+      }
+    }
+    list.replaceWith(group);
+  }
 
+  // 在生成纯文本前保留富文本，确保 br 和 img 在 text/html 中仍是原来的元素。
+  const html = lists.length ? template.innerHTML : source;
+  for (const block of paragraphBreaks) block.before("\n");
+  for (const br of template.content.querySelectorAll("br")) br.replaceWith("\n");
+  for (const img of template.content.querySelectorAll("img")) img.replaceWith(img.alt);
+  return { html, plain: template.content.textContent ?? "" };
+}
+
+function unwrapListText(span: Element | null) {
+  // 这是 renderMarkdown 给列表行内正文添加的包装，内部的强调、链接和代码样式原样保留。
+  if (span?.matches('span[style="display:inline"]')) span.replaceWith(...Array.from(span.childNodes));
+}
+
+function appendListItem(group: HTMLElement, item: HTMLLIElement, marker: string, paragraphBreaks: Element[]) {
+  let row: HTMLParagraphElement | undefined;
+  let needsMarker = true;
+
+  function appendBlock(block: Element) {
+    if (group.childElementCount) paragraphBreaks.push(block);
+    group.append(block);
+  }
+
+  function startRow(p = document.createElement("p")) {
+    if (!p.hasAttribute("style")) p.style.cssText = item.style.cssText;
+    else if (needsMarker && item.style.margin) p.style.margin = item.style.margin;
+    if (needsMarker) p.prepend(marker);
+    needsMarker = false;
+    appendBlock(p);
+    return p;
+  }
+
+  unwrapListText(item.firstElementChild);
+  for (const node of Array.from(item.childNodes)) {
+    // 仅用 Element 的类型断言读取模板节点，template.content 有自己的 ownerDocument。
+    const element = node.nodeType === Node.ELEMENT_NODE ? node as Element : null;
+    if (element?.tagName === "P") {
+      unwrapListText(element.firstElementChild);
+      startRow(element as HTMLParagraphElement);
+      row = undefined;
+    } else if (element?.matches("section, blockquote, pre, table, hr, h1, h2, h3, h4, h5, h6, div")) {
+      if (needsMarker) startRow();
+      appendBlock(element);
+      row = undefined;
+    } else {
+      row ??= startRow();
+      row.append(node);
+    }
+  }
+  if (needsMarker) startRow();
+}
+
+export async function copyRichHtml(source: string): Promise<boolean> {
+  const { html, plain } = wechatClipboardContent(source);
   if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
     try {
       await navigator.clipboard.write([
@@ -36,19 +100,21 @@ export async function copyRichHtml(html: string): Promise<boolean> {
   selection?.removeAllRanges();
   selection?.addRange(range);
 
-  let copied = false;
+  // 原生选区复制会按布局重写 HTML。允许写入事件数据时，两条路径使用相同的内容。
+  const onCopy = (event: ClipboardEvent) => {
+    if (!event.clipboardData) return;
+    event.clipboardData.setData("text/html", html);
+    event.clipboardData.setData("text/plain", plain);
+    event.preventDefault();
+  };
+  document.addEventListener("copy", onCopy);
   try {
-    copied = document.execCommand("copy");
+    return document.execCommand("copy");
   } catch {
-    copied = false;
+    return false;
+  } finally {
+    document.removeEventListener("copy", onCopy);
+    selection?.removeAllRanges();
+    container.remove();
   }
-  selection?.removeAllRanges();
-  container.remove();
-  return copied;
-}
-
-function stripTags(html: string) {
-  const div = document.createElement("div");
-  div.innerHTML = html;
-  return div.textContent ?? "";
 }

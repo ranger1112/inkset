@@ -1,3 +1,4 @@
+import { load } from "cheerio";
 import { css, isSafeUrl, renderMarkdown } from "../src/lib/render";
 import { SAMPLE_MARKDOWN } from "../src/lib/sample";
 import { seedThemes } from "../src/lib/themes";
@@ -318,6 +319,148 @@ check("协议拒绝非法 highlight", !themeInputSchema.safeParse(badSchema).suc
 const absentSchema = JSON.parse(JSON.stringify(seedThemes[0]));
 delete absentSchema.tokens.codeBlock.highlight;
 check("协议接受缺省 highlight", themeInputSchema.safeParse(absentSchema).success);
+
+// 公众号把加粗标题和后面的说明拆行的五个原例。
+function listDocument(markdown: string, mode: "wechat" | "blog" = "wechat", breaks = true) {
+  return load(renderMarkdown(markdown, seedThemes[0].tokens, { mode, breaks }));
+}
+
+const rules = [
+  ["额度用尽且厂商给了重置时间", "暂停到重置为止。"],
+  ["限流且带 `Retry-After`", "暂停到该时间。"],
+  ["余额不足", "先停 30 分钟，再次出现依次 2 小时、8 小时、1 天、3 天、1 周。"],
+  ["ChatGPT 账号额度用尽", "优先用厂商重置时间；没有就用窗口刷新；都没有则停 5 小时。"],
+  ["其他失败", "先停 1 分钟，重复出现翻倍，最多 10 分钟（限流最多 30 分钟）。"],
+];
+const inlineRow = 'span[style="display:inline"]';
+for (const ordered of [false, true]) {
+  const tag = ordered ? "ol" : "ul";
+  const md = rules.map(([title, detail], i) => {
+    const prefix = ordered ? `${i + 3}.` : "-";
+    return `${prefix} **${title}**：${detail}`;
+  });
+  const $ = listDocument(md.join("\n"));
+  const list = $(tag);
+  const items = list.children("li");
+  check(
+    `${tag}：每个要点只有一个标记，项目之间没有空白节点`,
+    items.length === rules.length &&
+      list.contents().length === rules.length &&
+      list.css("list-style-type") === (ordered ? "decimal" : "disc") &&
+      list.css("list-style-position") === "outside" &&
+      (!ordered || list.attr("start") === "3"),
+  );
+  rules.forEach(([title, detail], i) => {
+    const item = items.eq(i);
+    const row = item.children(inlineRow);
+    const label = title.replaceAll("`", "");
+    check(
+      `${tag}：${label}和说明在同一个行内容器`,
+      item.contents().length === 1 && row.length === 1 &&
+        row.children("strong").text() === label && row.text() === `${label}：${detail}` &&
+        row.find("br, p, section, div").length === 0,
+    );
+  });
+  const code = items.eq(1).find("strong > span");
+  check(
+    `${tag}：保留 Retry-After 的行内代码样式`,
+    code.text() === "Retry-After" && Boolean(code.css("font-family")) && list.find("code").length === 0,
+  );
+}
+
+const lineBreakCases: [markdown: string, text: string, breaks: number][] = [
+  ["**标题**\n  ：说明", "标题：说明", 0],
+  ["**Hello**\n  world", "Hello world", 0],
+  ["**前\n  后**：说明", "前后：说明", 0],
+  ["[Hello\n    world](#part)", "Hello world", 0],
+  ["**甲** \n    *乙*", "甲乙", 0],
+  ["**标题**  \n  说明", "标题说明", 1],
+  ["**标题**\\\n  说明", "标题说明", 1],
+  ["**前  \n  后**：说明", "前后：说明", 1],
+];
+for (const [source, text, breaks] of lineBreakCases) {
+  const row = listDocument(`- ${source}`)("li").children(inlineRow);
+  check(
+    `列表：${JSON.stringify(source)} 保留 ${breaks} 个显式换行`,
+    row.length === 1 && row.text() === text && row.find("br").length === breaks,
+  );
+}
+
+const $noBreaks = listDocument("甲\n乙\n\n- **甲**\n  乙&#10;丙  \n  丁", "wechat", false);
+check(
+  "关闭自动换行：普通段落保留原换行，列表只合并源码软换行",
+  $noBreaks("p").text() === "甲\n乙" && $noBreaks("p br").length === 0 &&
+    $noBreaks("li").text() === "甲乙\n丙丁" && $noBreaks("li br").length === 1,
+);
+
+const imageCases = [
+  ["Before", "After", "Before ", " After"],
+  ["左边", "右边", "左边", "右边"],
+  ["左边", "After", "左边", " After"],
+];
+for (const breaks of [true, false]) {
+  for (const [left, right, beforeImage, afterImage] of imageCases) {
+    const $ = listDocument(`- ${left}\n  ![图](/pic.png)\n  ${right}`, "wechat", breaks);
+    const row = $("li").children(inlineRow);
+    const nodes = row.contents();
+    check(
+      `列表：图片单独占一行时 ${left} / ${right} 的间距（breaks=${breaks}）`,
+      nodes.length === 3 && nodes.eq(0).text() === beforeImage &&
+        nodes.eq(1).is('img[alt="图"][src="/pic.png"]') && nodes.eq(2).text() === afterImage,
+    );
+  }
+}
+
+const $nested = listDocument("- **父项**：说明\n  3. `low`：子项\n  4. 纯文本");
+const parent = $nested("ul > li");
+const children = parent.children('ol[start="3"]').children("li");
+check(
+  "嵌套列表：子列表与父项行内文字同级，并保留编号",
+  parent.children(inlineRow).text() === "父项：说明" && children.length === 2,
+);
+check(
+  "嵌套列表：行内代码开头的子项和纯文本子项都保留",
+  children.eq(0).children(inlineRow).text() === "low：子项" &&
+    children.eq(0).find("code").length === 0 && children.eq(1).html() === "纯文本",
+);
+
+const $loose = listDocument("- **第一项**：说明\n\n- 第二项");
+check(
+  "单段松散列表：标题与说明同属一行",
+  $loose("li > p").length === 0 && $loose("li").first().children(inlineRow).text() === "第一项：说明",
+);
+const paragraphs = listDocument("- **第一段**\n  ：说明\n\n  第二段 `code`  \n  继续")("li > p");
+check(
+  "多段列表：保留两个段落，只保留作者要求的换行",
+  paragraphs.length === 2 && paragraphs.eq(0).text() === "第一段：说明" &&
+    paragraphs.eq(0).find("br").length === 0 && paragraphs.eq(1).find("br").length === 1 &&
+    paragraphs.eq(1).children(inlineRow).children("span[style]").text() === "code",
+);
+
+const tasks = listDocument("- [ ] **待办**：说明\n- [x] 完成")("li");
+check(
+  "任务列表：勾选状态与文字同在一个行内容器",
+  tasks.eq(0).children(inlineRow).text() === "☐ 待办：说明" &&
+    tasks.eq(1).children(inlineRow).text() === "☑ 完成",
+);
+const $fencedItem = listDocument("- **示例**：代码\n  ```\n  a  \n  b\n  ```");
+check(
+  "列表内围栏代码：代码块与说明同级，保留代码空格和换行",
+  $fencedItem("li").children(inlineRow).text() === "示例：代码" &&
+    $fencedItem("li > section > pre > code").text() === "a  \nb",
+);
+const $outside = listDocument("正文 `code`\n下一行\n\n```txt\na\nb\n```");
+check(
+  "列表外：保留行内代码、段落换行与围栏代码",
+  $outside("p code").text() === "code" && $outside("p br").length === 1 &&
+    $outside("pre code").text().trimEnd() === "a\nb",
+);
+const $blog = listDocument("- **标题**\n  `low`：说明", "blog");
+check(
+  "博客列表：保留 Markdown 换行、加粗与行内代码",
+  $blog("li > br").length === 1 && $blog("li > strong").text() === "标题" &&
+    $blog("li > code").text() === "low" && $blog("li").children(inlineRow).length === 0,
+);
 
 if (failures > 0) {
   console.error(`${failures} 项失败`);

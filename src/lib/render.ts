@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { marked } from "marked";
+import { marked, type Token } from "marked";
 import { highlightToInlineHtml, pickPalette } from "./syntax";
 import type { ThemeTokens } from "./theme-schema";
 
@@ -102,6 +102,31 @@ const ALIGNMENT = new Set(["left", "center", "right"]);
 const alignStyle = (align?: string) =>
   align && ALIGNMENT.has(align) ? `text-align:${align};` : "";
 
+// 软换行两侧已有空白、中日韩文字或全角标点时直接相连。
+const NO_JOIN_SPACE = /[\s\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/;
+
+// 原始 HTML 会被转义，这个内部标记只来自列表正文中的 Markdown 软换行。
+const LIST_SOFT_BREAK = "<wbr>";
+
+function joinListSoftBreaks(html: string): string {
+  if (!html.includes(LIST_SOFT_BREAK)) return html;
+
+  // 每个片段只看首尾的可见文字，跨越 strong、链接等行内样式判断中西文间距。
+  const parts = html.split(LIST_SOFT_BREAK);
+  const joined: string[] = [];
+  let previous = "";
+  for (const part of parts) {
+    // 图片在行内占一个位置。用对象替代字符参与间距判断，保留英文两侧的空格。
+    const text = part.replace(/<[^>]+>/g, (tag) => (tag.startsWith("<img ") ? "\uFFFC" : ""));
+    if (previous && text && !NO_JOIN_SPACE.test(previous + text[0])) {
+      joined.push(" ");
+    }
+    joined.push(part);
+    previous = text.slice(-1);
+  }
+  return joined.join("");
+}
+
 export function renderMarkdown(
   markdown: string,
   tokens: ThemeTokens,
@@ -143,9 +168,9 @@ export function renderMarkdown(
   // padding 不参与折叠，与相邻元素的 margin 相加，所见即所得。
   //
   // 上下各取一半，让段前段后都被撑开；水平方向沿用 margin 的左右值。
-  renderer.paragraph = function ({ tokens: inline }: any) {
-    const style = css({ ...paragraph, ...paragraphSpacingAsPadding(paragraph.margin) });
-    return `<p style="${style}">${this.parser.parseInline(inline)}</p>\n`;
+  const paragraphStyle = css({ ...paragraph, ...paragraphSpacingAsPadding(paragraph.margin) });
+  renderer.paragraph = function ({ tokens: inline }) {
+    return `<p style="${paragraphStyle}">${this.parser.parseInline(inline)}</p>\n`;
   };
 
   // macOS 窗口的三个交通灯圆点。颜色固定——这个 frame 的语义就是
@@ -223,7 +248,6 @@ export function renderMarkdown(
   renderer.blockquote = function ({ tokens: inner }: any) {
     // 引用内部的段落要收紧：外面已经有引用自己的 padding，
     // 段落再撑上下留白会让引用块虚胖。这里直接替换成紧凑版。
-    const pStyle = css({ ...paragraph, ...paragraphSpacingAsPadding(paragraph.margin) });
     const pStyleCompact = css({
       ...paragraph,
       margin: "0",
@@ -231,11 +255,11 @@ export function renderMarkdown(
       paddingBottom: "0",
     });
     let body = this.parser.parse(inner);
-    if (pStyle) body = body.split(`style="${pStyle}"`).join(`style="${pStyleCompact}"`);
+    body = body.split(`style="${paragraphStyle}"`).join(`style="${pStyleCompact}"`);
     return `<blockquote style="${css(blockquote)}">${body}</blockquote>\n`;
   };
 
-  renderer.list = function ({ ordered, start, items }: any) {
+  renderer.list = function ({ ordered, start, items }) {
     const tag = ordered ? "ol" : "ul";
     const startAttr = ordered && start !== 1 ? ` start="${start}"` : "";
     // Tailwind 的 preflight 会把 ol/ul 的 list-style 清成 none，预览里编号和
@@ -247,19 +271,49 @@ export function renderMarkdown(
     });
     // 项目之间不留换行：复制到公众号时，松散标记偶尔会被当成空行
     return `<${tag}${startAttr} style="${style}">${items
-      .map((item: any) => this.listitem(item))
+      .map((item) => this.listitem(item))
       .join("")}</${tag}>\n`;
   };
 
-  renderer.listitem = function (item: any) {
-    const body = this.parser.parse(item.tokens);
-    // 松散列表会把内容包成 <p>，在公众号里等于又加一层段间距。
-    // 列表项内部不需要段落语义，剥掉外层 <p> 即可。
-    const tight = body.replace(/^<p style="[^"]*">([\s\S]*?)<\/p>\n?$/, "$1");
-    return `<li style="${css(listItem)}">${tight}</li>`;
+  // 行内 token 的递归渲染共享这个标志；嵌套列表和代码块由块级解析器单独处理。
+  let inWechatListText = false;
+  function listText(inline: Token[]): string {
+    if (mode === "blog") return renderer.parser.parseInline(inline);
+    inWechatListText = true;
+    try {
+      const body = joinListSoftBreaks(renderer.parser.parseInline(inline));
+      // 预览保留原生列表；「复制到公众号」会把每项的行内正文导出为带标记的段落。
+      return body.includes("<") ? `<span style="display:inline">${body}</span>` : body;
+    } finally {
+      inWechatListText = false;
+    }
+  }
+
+  renderer.listitem = function ({ tokens }) {
+    const multipleParagraphs = tokens.filter((token) => token.type === "paragraph").length > 1;
+    let body = "";
+    const inline: Token[] = [];
+    const flushInline = () => {
+      if (inline.length) body += listText(inline.splice(0));
+    };
+    for (const token of tokens) {
+      if (token.type === "checkbox" || token.type === "text") {
+        // 紧凑任务项的 checkbox 和 text 都是 li 的直接子 token。
+        inline.push(token);
+      } else if (token.type === "paragraph") {
+        flushInline();
+        const content = listText(token.tokens ?? []);
+        body += multipleParagraphs ? `<p style="${paragraphStyle}">${content}</p>` : content;
+      } else {
+        flushInline();
+        body += this.parser.parse([token]).trimEnd();
+      }
+    }
+    flushInline();
+    return `<li style="${css(listItem)}">${body}</li>`;
   };
 
-  renderer.checkbox = function ({ checked }: any) {
+  renderer.checkbox = function ({ checked }) {
     return `<span style="${css(checkbox)}">${checked ? "☑" : "☐"}</span> `;
   };
 
@@ -325,11 +379,19 @@ export function renderMarkdown(
     return `<del style="${css(del)}">${this.parser.parseInline(inner)}</del>`;
   };
 
-  renderer.codespan = function ({ text }: any) {
+  renderer.codespan = function ({ text }) {
+    // 微信列表里的行内代码用同款样式的 span，允许编辑器按行内内容粘贴。
+    if (inWechatListText) {
+      return `<span style="${css({ fontFamily: "monospace", ...inlineCode })}">${escapeHtml(text)}</span>`;
+    }
     return `<code style="${css(inlineCode)}">${escapeHtml(text)}</code>`;
   };
 
-  renderer.br = () => "<br>";
+  renderer.br = ({ raw }) => {
+    if (!/^ ?\n/.test(raw)) return "<br>"; // 两个空格或反斜杠开头是显式换行
+    if (inWechatListText) return LIST_SOFT_BREAK;
+    return options.breaks === false ? raw : "<br>";
+  };
 
   renderer.link = function ({ href, title, text, tokens: inner, autolink }: any) {
     const content = autolink ? escapeHtml(text) : this.parser.parseInline(inner);
@@ -367,7 +429,8 @@ export function renderMarkdown(
 
   const body = marked.parse(String(markdown || ""), {
     gfm: true,
-    breaks: options.breaks !== false,
+    // 微信模式需要给列表解析出软换行 token，列表外的显示选项由 renderer.br 处理。
+    breaks: mode === "wechat" || options.breaks !== false,
     renderer,
   });
 
