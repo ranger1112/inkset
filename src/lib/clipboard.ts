@@ -1,7 +1,15 @@
-/** 用文字标记和普通段落导出列表，避免公众号在列表项里把加粗标题与说明拆行。 */
+/** 清除与公众号自带留白重复的外层边距，并用普通段落导出列表。 */
 function wechatClipboardContent(source: string) {
   const template = document.createElement("template");
   template.innerHTML = source;
+  const root = template.content.firstElementChild;
+  if (template.content.childElementCount === 1 && root?.tagName === "SECTION") {
+    const article = root as HTMLElement;
+    article.style.paddingLeft = "0";
+    article.style.paddingRight = "0";
+    article.style.marginLeft = "0";
+    article.style.marginRight = "0";
+  }
   const lists = Array.from(template.content.querySelectorAll<HTMLOListElement | HTMLUListElement>("ol, ul"));
   // 先处理子列表。外层缩进和主题边距留在各自的 section 上，自然保留嵌套层级。
   const paragraphBreaks: Element[] = [];
@@ -20,7 +28,7 @@ function wechatClipboardContent(source: string) {
   }
 
   // 在生成纯文本前保留富文本，确保 br 和 img 在 text/html 中仍是原来的元素。
-  const html = lists.length ? template.innerHTML : source;
+  const html = template.innerHTML;
   for (const block of paragraphBreaks) block.before("\n");
   for (const br of template.content.querySelectorAll("br")) br.replaceWith("\n");
   for (const img of template.content.querySelectorAll("img")) img.replaceWith(img.alt);

@@ -1,7 +1,7 @@
 export function ThemePreview({ html }: { html: string }) {
   return (
     <div className="mx-auto w-full max-w-[390px] overflow-hidden bg-white shadow-phone ring-1 ring-black/5">
-      <div dangerouslySetInnerHTML={{ __html: html }} />
+      <div className="theme-preview-content" dangerouslySetInnerHTML={{ __html: html }} />
     </div>
   );
 }

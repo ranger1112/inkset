@@ -143,6 +143,12 @@
   font-feature-settings: "kern" 1, "liga" 1, "onum" 1;
 }
 
+/* 预览模拟公众号正文留白；只改文章根节点，背景仍铺满整张纸。 */
+.theme-preview-content > section {
+  padding-left: 20px !important;
+  padding-right: 20px !important;
+}
+
 /*
  * 排版工作台是「整页不滚、三栏各自滚」的编辑器布局，
  * 页脚在这里只会让整页多滚 166px，把 footer 收掉。
