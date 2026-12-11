@@ -115,7 +115,8 @@ system-ui, -apple-system, sans-serif
 | `codeBlock` | `background` `color` | color | 代码块外层 `<section>` 与 `<pre>` |
 | | `fontSize` `lineHeight` | length / lineHeight | `<pre>` |
 | | `fontFamily` | fontFamily | `<pre>` |
-| | `padding` `borderRadius` | lengthList | 外层 `<section>`（`margin` 固定 20px 0） |
+| | `padding` `borderRadius` | lengthList | 外层 `<section>` 内留白与圆角 |
+| | `margin` | lengthList | 外层 `<section>` 外边距；缺省为 `20px 0` |
 | `codeLang` | `fontSize` `color` | length / color | 代码块上方的语言标签 |
 | | `marginBottom` | length | 同上 |
 | | `letterSpacing` | letterSpacing | 同上 |
@@ -126,7 +127,8 @@ system-ui, -apple-system, sans-serif
 | | `margin` | lengthList | 同上 |
 | `listItem` | `margin` | lengthList | `<li>` |
 | | `lineHeight` | lineHeight | 同上 |
-| `table` | `borderColor` | color | 单元格边框 |
+| `table` | `margin` | lengthList | 表格外层 `<section>` 外边距；缺省为 `20px 0` |
+| | `borderColor` | color | 单元格边框 |
 | | `headerBackground` | color | 表头背景 |
 | | `cellPadding` | lengthList | 单元格内边距 |
 | | `fontSize` `color` | length / color | 单元格文字 |
@@ -139,9 +141,11 @@ system-ui, -apple-system, sans-serif
 
 ### 3.2 渲染器补充说明
 
-- 表格外再包一层 `<section style="margin:20px 0;overflow-x:auto">`，窄屏可横向滚动
-- 表头 / 单元格的 `text-align` 来自 Markdown 的对齐语法，只接受 `left` / `center` / `right`
-- 引用块内的段落边距会被压成 `0 0 8px`，避免引用里出现大段空白
+- 代码块和表格使用已有外层 `<section>` 承载各自的 `margin`，缺省仍为 `20px 0`；表格保留 `overflow-x:auto`，窄屏可横向滚动。
+- 排版微调与主题编辑器共用「区域间距」控件，分别编辑各区域的上下外边距；页面选项编辑 `page.padding` 上下内留白，不改左右值。普通块级元素仍遵循 CSS 外边距折叠规则，相邻间距不一定相加。
+- `paragraph.margin` 保留历史兼容语义：上下值各折半后写为段落 `padding-top` / `padding-bottom`，段落 `margin` 归零。例如 `8px 0 24px` 渲染为段前 `4px`、段后 `12px`；控件显示实际留白，编辑时反向换算，未编辑的旧主题外观不变。
+- 表头 / 单元格的 `text-align` 来自 Markdown 的对齐语法，只接受 `left` / `center` / `right`。
+- 引用块内的段落上下间距归零，避免引用内部留白与引用本身的 padding 重复叠加。
 - 微信模式不输出 `<a href>`（公众号会剥掉外链），改为带样式的 `<span>`，并在后面补 `(url)` 文本
 - Markdown 里的原始 HTML 一律转义为文本
 - 所有 `style` 属性值在拼接时再转义一次 `& < > "`，且丢弃含 `;` 或 `\` 的值
