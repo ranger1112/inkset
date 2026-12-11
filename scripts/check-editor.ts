@@ -5,12 +5,15 @@ import {
   normalizeLength,
   normalizeLengthList,
   parseBoxSpacing,
+  scaleSpacingLength,
+  withBoxSpacingEdge,
   withUniformBlockSpacing,
   type BoxSpacing,
 } from "../src/lib/box-spacing";
 import { applyBodyStyle, resolveBodyStyle } from "../src/lib/body-style";
 import { seedThemes } from "../src/lib/themes";
-import { tokensSchema } from "../src/lib/theme-schema";
+import { tokensSchema, type ThemeTokens } from "../src/lib/theme-schema";
+import { getRegionSpacing, SPACING_REGIONS, updateRegionSpacing, type SpacingRegion } from "../src/lib/region-spacing";
 
 /** 便捷断言：tokens 是否符合协议 */
 function tokensSchemaSafeParse(value: unknown): boolean {
@@ -77,6 +80,41 @@ check("四值全等压成 1 值", formatBoxSpacing(one) === "10px");
 check("上下相等左右相等压成 2 值", formatBoxSpacing(two) === "10px 20px");
 check("左右相等压成 3 值", formatBoxSpacing(three) === "10px 20px 30px");
 check("全不等保留 4 值", formatBoxSpacing(four) === "1px 2px 3px 4px");
+
+const fallbackBefore = JSON.stringify(fallback);
+const parsedFallback = parseBoxSpacing(undefined, fallback);
+parsedFallback.top = "99px";
+check("缺省解析返回副本，不污染 fallback", JSON.stringify(fallback) === fallbackBefore);
+for (const shorthand of ["10px", "10px auto", "10px auto 3em", "10px auto 3em 4rem"]) {
+  for (const edge of ["top", "bottom"] as const) {
+    const expected = { ...parseBoxSpacing(shorthand, fallback), [edge]: "1.25rem" };
+    const result = withBoxSpacingEdge(shorthand, fallback, edge, "1.25rem");
+    check(
+      `单边更新保留其它三边：${shorthand} / ${edge}`,
+      JSON.stringify(parseBoxSpacing(result, fallback)) === JSON.stringify(expected),
+    );
+  }
+}
+check(
+  "单边更新只给新值补单位，保留旧单位和 auto",
+  withBoxSpacingEdge("4px auto 6em 12%", fallback, "bottom", "2.5") ===
+    "4px auto 2.5px 12%",
+);
+check(
+  "缺省单边更新不污染 fallback",
+  withBoxSpacingEdge(undefined, fallback, "bottom", "0") === "0" &&
+    JSON.stringify(fallback) === fallbackBefore,
+);
+
+for (const [input, half] of [
+  ["8px", "4px"], ["1.25em", "0.63em"], ["-1.25rem", "-0.62rem"],
+  ["3.33%", "1.67%"], ["0px", "0px"],
+]) {
+  check(`段落旧长度折半：${input}`, scaleSpacingLength(input, 0.5) === half);
+}
+for (const value of ["auto", "0", "12", "2vh", "2vw", ".5em", "+2rem"]) {
+  check(`段落不支持的长度格式保持原值：${value}`, scaleSpacingLength(value, 0.5) === value);
+}
 
 // 回归：两值写法改下边距必须真的改到底部
 const twoBottom: BoxSpacing = { ...two, bottom: "40px" };
@@ -156,6 +194,149 @@ for (const v of ["8", "24px", "1.5em", "0"]) {
   );
   const expected = v === "0" ? "0" : v.includes("px") || v.includes("em") ? v : `${v}px`;
   check(`往返一致：${v} → ${round}`, round === expected);
+}
+
+// ── 区域上下间距：读取实际值，只写指定边 ──────────────────
+const regionTokens = structuredClone(seedThemes[0].tokens);
+const regionShorthands = [
+  ["8px", "4px", "4px"],
+  ["8px auto", "4px", "4px"],
+  ["8px auto 24px", "4px", "12px"],
+  ["8px auto 24px 3rem", "4px", "12px"],
+] as const;
+for (const [margin, top, bottom] of regionShorthands) {
+  const tokens = { ...regionTokens, paragraph: { ...regionTokens.paragraph, margin } };
+  check(
+    `段落显示实际半值：${margin}`,
+    JSON.stringify(getRegionSpacing(tokens, "paragraph")) === JSON.stringify({ top, bottom }),
+  );
+}
+
+function spacingGroup(tokens: ThemeTokens, region: SpacingRegion) {
+  switch (region) {
+    case "h1": case "h2": case "h3": case "h4": case "h5": case "h6":
+      return tokens.headings[region];
+    default:
+      return tokens[region];
+  }
+}
+
+for (const { id } of SPACING_REGIONS) {
+  const tokens = structuredClone(regionTokens);
+  const field = id === "page" ? "padding" : "margin";
+  spacingGroup(tokens, id)[field] = "8px auto 24px 3rem";
+  const original = JSON.stringify(tokens);
+  check(
+    `${id} 读取对应的间距字段`,
+    JSON.stringify(getRegionSpacing(tokens, id)) === JSON.stringify({
+      top: id === "paragraph" ? "4px" : "8px",
+      bottom: id === "paragraph" ? "12px" : "24px",
+    }),
+  );
+  for (const edge of ["top", "bottom"] as const) {
+    const next = updateRegionSpacing(tokens, id, edge, "1.25em");
+    const expected = structuredClone(tokens);
+    const before = parseBoxSpacing(spacingGroup(tokens, id)[field], fallback);
+    const after = { ...before, [edge]: id === "paragraph" ? "2.5em" : "1.25em" };
+    spacingGroup(expected, id)[field] = formatBoxSpacing(after);
+    check(`${id} 只更新 ${edge}，保留其它 token`, JSON.stringify(next) === JSON.stringify(expected));
+    check(`${id} 单边更新不修改入参`, JSON.stringify(tokens) === original);
+    check(`${id} 单边值可往返读取`, getRegionSpacing(next, id)[edge] === "1.25em");
+    check(`${id} 单边更新通过协议校验`, tokensSchemaSafeParse(next));
+  }
+}
+
+const absentSpacing = structuredClone(regionTokens);
+for (const { id } of SPACING_REGIONS) {
+  delete spacingGroup(absentSpacing, id)[id === "page" ? "padding" : "margin"];
+}
+const absentBefore = JSON.stringify(absentSpacing);
+for (const { id } of SPACING_REGIONS) {
+  const defaultValue = id === "codeBlock" || id === "table" ? "20px" : "0";
+  check(
+    `${id} 缺省读取与旧渲染语义相同`,
+    JSON.stringify(getRegionSpacing(absentSpacing, id)) ===
+      JSON.stringify({ top: defaultValue, bottom: defaultValue }),
+  );
+  const next = updateRegionSpacing(absentSpacing, id, "top", "0");
+  const expected = structuredClone(absentSpacing);
+  spacingGroup(expected, id)[id === "page" ? "padding" : "margin"] =
+    id === "codeBlock" || id === "table" ? "0 0 20px" : "0";
+  check(`${id} 缺省时仅补写被编辑的字段`, JSON.stringify(next) === JSON.stringify(expected));
+}
+check("读取和单边更新均不为原 tokens 补默认值", JSON.stringify(absentSpacing) === absentBefore);
+
+for (const [value, writtenValue, renderedValue] of [
+  ["0", "0", "0"], ["2.5", "5px", "2.5px"], ["1.25px", "2.5px", "1.25px"],
+  ["1.25em", "2.5em", "1.25em"], ["1.25rem", "2.5rem", "1.25rem"],
+  ["2.5%", "5%", "2.5%"], ["3vh", "3vh", "3vh"],
+] as const) {
+  const next = updateRegionSpacing(absentSpacing, "paragraph", "bottom", value);
+  check(
+    `段落新单边值按旧规则乘二：${value}`,
+    next.paragraph.margin === `0 0 ${writtenValue}` ||
+      (writtenValue === "0" && next.paragraph.margin === "0"),
+  );
+  check(`段落新单边值还原显示：${value}`, getRegionSpacing(next, "paragraph").bottom === renderedValue);
+}
+
+for (const region of ["page", "paragraph"] as const) {
+  for (const tokens of [regionTokens, absentSpacing]) {
+    for (const edge of ["top", "bottom"] as const) {
+      for (const value of ["auto", " auto ", "AUTO", "-1", "-0.5px", "-1.25em", "-3rem", "-.5px", "-2%", "-1vh", "-1vw"]) {
+        check(
+          `${region} 拒绝新增无效 padding：${edge}=${value}`,
+          updateRegionSpacing(tokens, region, edge, value) === tokens,
+        );
+      }
+    }
+  }
+  const legacy = structuredClone(regionTokens);
+  const field = region === "page" ? "padding" : "margin";
+  legacy[region][field] = "auto auto -4px 2rem";
+  const legacyBefore = JSON.stringify(legacy);
+  check(
+    `${region} 仍原样读取旧 auto 和负数`,
+    JSON.stringify(getRegionSpacing(legacy, region)) ===
+      JSON.stringify({ top: "auto", bottom: region === "paragraph" ? "-2px" : "-4px" }),
+  );
+  check(
+    `${region} 有效编辑保留另一边旧值`,
+    updateRegionSpacing(legacy, region, "top", "3px")[region][field] ===
+      `${region === "paragraph" ? "6px" : "3px"} auto -4px 2rem`,
+  );
+  check(`${region} 读取和编辑不重写旧 tokens`, JSON.stringify(legacy) === legacyBefore);
+  for (const value of ["0", "-0px", "2.5em"]) {
+    check(
+      `${region} 仍接受非负 padding：${value}`,
+      getRegionSpacing(updateRegionSpacing(regionTokens, region, "top", value), region).top ===
+        (region === "paragraph" && value === "-0px" ? "0px" : value),
+    );
+  }
+}
+for (const { id } of SPACING_REGIONS) {
+  if (id === "page" || id === "paragraph") continue;
+  for (const edge of ["top", "bottom"] as const) {
+    for (const value of ["auto", "-1.25rem"]) {
+      check(
+        `${id} 外边距仍允许 ${edge}=${value}`,
+        getRegionSpacing(updateRegionSpacing(regionTokens, id, edge, value), id)[edge] === value,
+      );
+    }
+  }
+}
+
+for (const region of ["codeBlock", "table"] as const) {
+  for (const value of ["0", "1.25em 0 2.5rem", "4px auto 8px auto"]) {
+    const tokens = structuredClone(regionTokens);
+    tokens[region].margin = value;
+    check(`协议接受 ${region}.margin=${value}`, tokensSchemaSafeParse(tokens));
+  }
+  for (const value of ["0;position:fixed", '0\" onmouseover=\"alert(1)', "url(javascript:alert(1))", "1px 2px 3px 4px 5px"]) {
+    const tokens = structuredClone(regionTokens);
+    tokens[region].margin = value;
+    check(`协议拒绝 ${region} 非法 margin：${value}`, !tokensSchemaSafeParse(tokens));
+  }
 }
 
 // ── 正文字号：段落覆盖 page 的回归 ────────────────────────

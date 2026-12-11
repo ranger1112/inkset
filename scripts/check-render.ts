@@ -5,6 +5,7 @@ import { seedThemes } from "../src/lib/themes";
 import { themeInputSchema } from "../src/lib/theme-schema";
 import { accentOf, borderColorOf, parseTokensSafe } from "../src/lib/theme-presentation";
 import { SAMPLE_TOKENS } from "../src/lib/theme-defaults";
+import { getRegionSpacing, updateRegionSpacing } from "../src/lib/region-spacing";
 
 let failures = 0;
 
@@ -201,6 +202,37 @@ check(
   zeroStyle.includes("padding-top:0") && zeroStyle.includes("padding-bottom:0"),
 );
 
+// 旧值折半只支持 px/em/rem/%；其它合法格式保持原样，不能偷偷换解释。
+for (const [margin, expectedTop, expectedBottom] of [
+  ["2.5em auto 3.25rem 4px", "1.25em", "1.63rem"],
+  ["-1.25px 0 3.33%", "-0.62px", "1.67%"],
+  ["3vh 0 2vw", "3vh", "2vw"],
+  ["auto 0 12", "auto", "12"],
+] as const) {
+  const tokens = { ...seedThemes[0].tokens, paragraph: { margin } };
+  const style = paragraphStyleOf(renderMarkdown("正文。", tokens));
+  const spacing = getRegionSpacing(tokens, "paragraph");
+  check(
+    `段落历史格式保持原渲染：${margin}`,
+    style.includes(`padding-top:${expectedTop}`) && style.includes(`padding-bottom:${expectedBottom}`),
+  );
+  check(
+    `段落编辑器读值与渲染一致：${margin}`,
+    spacing.top === expectedTop && spacing.bottom === expectedBottom,
+  );
+}
+const missingParagraphMargin = { ...seedThemes[0].tokens, paragraph: {} };
+check(
+  "缺省段落间距仍渲染为 0，不注入默认留白",
+  paragraphStyleOf(renderMarkdown("正文。", missingParagraphMargin)) ===
+    "margin:0;padding-top:0;padding-bottom:0",
+);
+const editedParagraph = updateRegionSpacing(spacingTokens, "paragraph", "top", "2.5rem");
+check(
+  "段落单边编辑只改变该边实际 padding",
+  paragraphStyleOf(renderMarkdown("正文。", editedParagraph)).includes("padding-top:2.5rem;padding-bottom:12px"),
+);
+
 // 引用内部的段落要收紧，不能带上段落间距
 const quoteHtml = renderMarkdown("> 引用文字", spacingTokens, { mode: "wechat" });
 const quoteInner = quoteHtml.match(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/)?.[1] ?? "";
@@ -212,6 +244,59 @@ check(
 
 // —— 代码块外框：plain / mac ——
 const CODE_MD = "```js\nconst x = 1;\n```";
+const TABLE_MD = "| a |\n|---|\n| b |";
+for (const mode of ["wechat", "blog"] as const) {
+  for (const frame of ["plain", "mac"] as const) {
+    for (const margin of [undefined, "3px auto 7px 2em", "0"]) {
+      const tokens = structuredClone(seedThemes[0].tokens);
+      tokens.codeBlock.frame = frame;
+      tokens.codeBlock.margin = margin;
+      const $ = load(renderMarkdown(CODE_MD, tokens, { mode }));
+      const wrapper = $("pre").parent();
+      check(
+        `${mode} ${frame} 代码块外边距：${margin ?? "缺省"}`,
+        wrapper.attr("style")?.includes(`margin:${margin ?? "20px 0"}`) === true,
+      );
+      check(
+        `${mode} ${frame} 外边距不改变代码框 padding`,
+        wrapper.css("padding") === tokens.codeBlock.padding && $("pre").css("margin") === "0",
+      );
+      if (frame === "mac") {
+        check(
+          `${mode} mac 外边距不改变标题栏内部 margin`,
+          wrapper.children("section").first().css("margin") === "0 0 12px",
+        );
+      }
+    }
+  }
+  for (const margin of [undefined, "3px auto 7px 2em", "0"]) {
+    const tokens = structuredClone(seedThemes[0].tokens);
+    tokens.table.margin = margin;
+    const $ = load(renderMarkdown(TABLE_MD, tokens, { mode }));
+    const wrapper = $("table").parent();
+    check(
+      `${mode} 表格外边距：${margin ?? "缺省"}`,
+      wrapper.attr("style") === `margin:${margin ?? "20px 0"};overflow-x:auto`,
+    );
+    check(
+      `${mode} 外边距不改变单元格 padding`,
+      $("th").first().css("padding") === tokens.table.cellPadding &&
+        $("td").first().css("padding") === tokens.table.cellPadding,
+    );
+  }
+}
+
+for (const region of ["codeBlock", "table"] as const) {
+  const markdown = region === "codeBlock" ? CODE_MD : TABLE_MD;
+  const legacy = structuredClone(seedThemes[0].tokens);
+  delete legacy[region].margin;
+  const explicitDefault = structuredClone(legacy);
+  explicitDefault[region].margin = "20px 0";
+  check(
+    `${region} 缺省 margin 保持旧 HTML 字节一致`,
+    renderMarkdown(markdown, legacy) === renderMarkdown(markdown, explicitDefault),
+  );
+}
 
 // 默认（没有 frame 字段）保持原样：语言名单独一行，没有圆点
 const plainHtml = renderMarkdown(CODE_MD, seedThemes[0].tokens, { mode: "wechat" });
