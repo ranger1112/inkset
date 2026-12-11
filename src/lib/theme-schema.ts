@@ -170,6 +170,7 @@ const codeBlock = group({
   color: "color",
   fontSize: "length",
   lineHeight: "lineHeight",
+  margin: "lengthList",
   padding: "lengthList",
   borderRadius: "lengthList",
   fontFamily: "fontFamily",
@@ -208,6 +209,7 @@ const listItem = group({
 });
 
 const table = group({
+  margin: "lengthList",
   borderColor: "color",
   headerBackground: "color",
   cellPadding: "lengthList",

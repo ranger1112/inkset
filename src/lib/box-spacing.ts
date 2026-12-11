@@ -30,7 +30,7 @@ export function parseBoxSpacing(raw: string | undefined, fallback: BoxSpacing): 
     case 4:
       return { top: parts[0], right: parts[1], bottom: parts[2], left: parts[3] };
     default:
-      return fallback;
+      return { ...fallback };
   }
 }
 
@@ -59,6 +59,25 @@ export function normalizeLength(value: string): string {
     return parseFloat(trimmed) === 0 ? "0" : `${trimmed}px`;
   }
   return trimmed;
+}
+
+/** 只回写指定边；保留其它三边的单位和 auto，也不修改 fallback。 */
+export function withBoxSpacingEdge(
+  spacing: string | undefined,
+  fallback: BoxSpacing,
+  edge: "top" | "bottom",
+  value: string,
+): string {
+  const box = parseBoxSpacing(spacing, fallback);
+  return formatBoxSpacing({ ...box, [edge]: normalizeLength(value) });
+}
+
+/** 段落历史换算只支持这些单位，不能扩大范围而改变旧主题的显示。 */
+export function scaleSpacingLength(value: string, factor: number): string {
+  const match = String(value).match(/^(-?\d+(?:\.\d+)?)(px|em|rem|%)$/);
+  if (!match) return value;
+  const scaled = Math.round(parseFloat(match[1]) * factor * 100) / 100;
+  return `${scaled}${match[2]}`;
 }
 
 /** 把长度列表里每个裸数字都补上 px */

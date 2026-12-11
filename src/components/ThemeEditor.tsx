@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { CheckIcon, ChevronLeftIcon } from "@/components/icons";
+import { RegionSpacingEditor } from "@/components/RegionSpacingEditor";
 import { adminFetch } from "@/lib/admin-client";
 import { renderMarkdown } from "@/lib/render";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
@@ -98,12 +99,6 @@ function setToken(tokens: ThemeTokens, path: string[], value: string): ThemeToke
   }
   current[path[path.length - 1]] = value;
   return next as unknown as ThemeTokens;
-}
-
-function lastLength(value: string, fallback = 18) {
-  const parts = value.split(/\s+/);
-  const number = parseFloat(parts[parts.length - 1] ?? "");
-  return Number.isFinite(number) ? number : fallback;
 }
 
 /**
@@ -203,19 +198,20 @@ export function ThemeEditor({
     };
   }, [mode, themeId, basePath]);
 
+  const parsedTokens = useMemo(() => tokensSchema.safeParse(tokens), [tokens]);
+
   // 与排版页一致：渲染是纯函数，直接在客户端算，不走网络
   const rendered = useMemo(() => {
     if (loading) return { html: "", error: "" };
-    const parsed = tokensSchema.safeParse(tokens);
-    if (!parsed.success) {
+    if (!parsedTokens.success) {
       return {
         html: "",
-        error: JSON.stringify(formatZodError(parsed.error), null, 2),
+        error: JSON.stringify(formatZodError(parsedTokens.error), null, 2),
       };
     }
     try {
       return {
-        html: renderMarkdown(markdown, parsed.data, { mode: "wechat", breaks: true }),
+        html: renderMarkdown(markdown, parsedTokens.data, { mode: "wechat", breaks: true }),
         error: "",
       };
     } catch (err) {
@@ -224,7 +220,7 @@ export function ThemeEditor({
         error: err instanceof Error ? err.message : String(err),
       };
     }
-  }, [markdown, tokens, loading]);
+  }, [markdown, parsedTokens, loading]);
 
   function updateMeta(key: keyof Meta, value: string) {
     setMeta((previous) => ({ ...previous, [key]: value }));
@@ -787,19 +783,18 @@ export function ThemeEditor({
             </div>
           </Section>
 
-          <Section title="间距与组件">
+          <Section title="区域间距">
+            {parsedTokens.success ? (
+              <RegionSpacingEditor tokens={parsedTokens.data} onChange={setTokens} />
+            ) : (
+              <p className="text-xs leading-5 text-muted">
+                主题样式值不合法，请先修正上方校验错误，再调整区域间距。
+              </p>
+            )}
+          </Section>
+
+          <Section title="组件">
             <div className="grid gap-4 sm:grid-cols-2">
-              <RangeInput
-                label="段间距"
-                value={String(lastLength(getToken(tokens, ["paragraph", "margin"], "0 0 18px")))}
-                min={8}
-                max={32}
-                step={1}
-                suffix="px"
-                onChange={(value) =>
-                  updateToken(["paragraph", "margin"], `0 0 ${value}`)
-                }
-              />
               <RangeInput
                 label="代码块圆角"
                 value={getToken(tokens, ["codeBlock", "borderRadius"], "6px")}

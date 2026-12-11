@@ -1,12 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { LengthInput } from "@/components/LengthInput";
+import { RegionSpacingEditor } from "@/components/RegionSpacingEditor";
 import { applyBodyStyle, resolveBodyStyle } from "@/lib/body-style";
-import {
-  effectiveBlockSpacing,
-  withUniformBlockSpacing,
-  type BoxSpacing,
-} from "@/lib/box-spacing";
 import type { ThemeTokens } from "@/lib/theme-schema";
 
 /**
@@ -29,38 +25,12 @@ const FONT_STACKS = [
 
 const FONT_WEIGHTS = ["normal", "bold", "500", "600", "700", "800", "900"];
 
-const DEFAULT_PARAGRAPH_MARGIN: BoxSpacing = {
-  top: "0",
-  right: "0",
-  bottom: "16px",
-  left: "0",
-};
-
 type Props = {
   tokens: ThemeTokens;
   onChange: (next: ThemeTokens) => void;
   onReset: () => void;
   dirty: boolean;
 };
-
-/**
- * 从 "16px" / "1.8" 里拆出数值与单位。
- *
- * `unitLess` 表示这个输入框接受无单位值（行高就是这种）。
- * 其它长度字段如果遇到裸数字，单位要落成 px 而不是空串——空串会让
- * 用户一改数字就产出 `margin: 12 0 20px` 这种非法 CSS。
- */
-function splitLength(
-  value: string | undefined,
-  fallback: string,
-  unitLess = false,
-) {
-  const raw = (value ?? fallback).trim();
-  const match = raw.match(/^(-?\d+(?:\.\d+)?)(px|em|rem|%)?$/);
-  if (!match) return { number: fallback.replace(/[^\d.]/g, ""), unit: "px" };
-  const unit = match[2] ?? (unitLess ? "" : "px");
-  return { number: match[1], unit };
-}
 
 function ColorInput({
   label,
@@ -101,84 +71,6 @@ function ColorInput({
   );
 }
 
-function LengthInput({
-  label,
-  value,
-  onChange,
-  units = ["px", "em", "rem"],
-}: {
-  label: string;
-  value: string | undefined;
-  onChange: (next: string) => void;
-  units?: string[];
-}) {
-  // `units` 含空串说明这个字段允许无单位（行高就是这种）；
-  // 其余长度字段必须带单位，否则整条 CSS 会被浏览器丢弃。
-  const unitLess = units.includes("");
-  const parsed = splitLength(value, "16px", unitLess);
-  const [unit, setUnit] = useState(parsed.unit);
-  // 输入框用本地字符串承接：删空时不强行回填 16，用户才能重输
-  const [draft, setDraft] = useState(parsed.number);
-
-  // 外部值变化（例如「恢复原样」）时同步回本地。
-  // 用「渲染期对比上一次 prop」的官方模式，而不是在 effect 里 setState——
-  // 后者会触发级联渲染，也被 lint 规则拦。
-  const [syncedValue, setSyncedValue] = useState(value);
-  if (value !== syncedValue) {
-    const next = splitLength(value, "16px", unitLess);
-    setSyncedValue(value);
-    // 本地正在输入空值时不要覆盖用户的手动清空
-    if (draft !== "") {
-      setDraft(next.number);
-      // 输入框本身必须始终有一个具体单位；裸数字由 splitLength 归一成 px
-      setUnit(next.unit);
-    }
-  }
-
-  return (
-    <span className="block">
-      {label ? (
-        <span className="mb-1 block text-[11px] text-ink-soft">{label}</span>
-      ) : null}
-      <div className="flex border border-line bg-background">
-        <input
-          type="number"
-          value={draft}
-          onChange={(event) => {
-            const next = event.target.value;
-            setDraft(next);
-            // 空串不提交，等失焦时再恢复
-            if (next !== "") onChange(`${next}${unit}`);
-          }}
-          onBlur={() => {
-            if (draft === "") {
-              const fallback = splitLength(value, "16px", unitLess).number;
-              setDraft(fallback);
-              onChange(`${fallback}${unit}`);
-            }
-          }}
-          className="h-10 min-w-0 flex-1 bg-transparent px-2 font-mono text-[11px] outline-none focus:border-accent"
-        />
-        <select
-          value={unit}
-          onChange={(event) => {
-            const next = event.target.value;
-            setUnit(next);
-            if (draft !== "") onChange(`${draft}${next}`);
-          }}
-          className="h-10 shrink-0 border-l border-line bg-transparent px-1 font-mono text-[11px] outline-none"
-        >
-          {units.map((item) => (
-            <option key={item} value={item}>
-              {item === "" ? "无单位" : item}
-            </option>
-          ))}
-        </select>
-      </div>
-    </span>
-  );
-}
-
 function Group({
   title,
   children,
@@ -204,26 +96,9 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
     onChange(next);
   }
 
-  // 相邻段落的上下 margin 会折叠成较大值，暴露「上 / 下」两个输入框
-  // 只会让人以为改了没反应。这里只显示折叠后的实际间距。
-  const blockSpacing = effectiveBlockSpacing(
-    tokens.paragraph.margin,
-    DEFAULT_PARAGRAPH_MARGIN,
-  );
-
   // 正文字号 / 行高 / 颜色真正生效的是「段落合成值」，
   // 直接读 page.* 会拿到被 paragraph 覆盖掉的假值
   const body = resolveBodyStyle(tokens);
-
-  function patchBlockSpacing(next: string) {
-    patch((draft) => {
-      draft.paragraph.margin = withUniformBlockSpacing(
-        draft.paragraph.margin,
-        DEFAULT_PARAGRAPH_MARGIN,
-        next,
-      );
-    });
-  }
 
   return (
     <div className="bg-card">
@@ -261,11 +136,13 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
           </label>
 
           <LengthInput
+            syncKey={tokens}
             label="字号"
             value={body.fontSize}
             onChange={(next) => onChange(applyBodyStyle(tokens, { fontSize: next }))}
           />
           <LengthInput
+            syncKey={tokens}
             label="行高"
             value={body.lineHeight}
             units={["", "px", "em", "rem"]}
@@ -289,6 +166,7 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
 
         <Group title="标题">
           <LengthInput
+            syncKey={tokens}
             label="h1 字号"
             value={tokens.headings.h1.fontSize}
             onChange={(next) =>
@@ -298,6 +176,7 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
             }
           />
           <LengthInput
+            syncKey={tokens}
             label="h2 字号"
             value={tokens.headings.h2.fontSize}
             onChange={(next) =>
@@ -307,6 +186,7 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
             }
           />
           <LengthInput
+            syncKey={tokens}
             label="h3 字号"
             value={tokens.headings.h3.fontSize}
             onChange={(next) =>
@@ -345,6 +225,7 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
             }
           />
           <LengthInput
+            syncKey={tokens}
             label="标题行高"
             value={tokens.headings.h2.lineHeight}
             units={["", "px", "em", "rem"]}
@@ -356,18 +237,10 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
           />
         </Group>
 
-        <Group title="段落">
-          <label className="col-span-2 block">
-            <span className="mb-1 block text-[11px] text-ink-soft">段间距</span>
-            <LengthInput
-              label=""
-              value={blockSpacing}
-              onChange={patchBlockSpacing}
-            />
-            <span className="mt-1 block text-[10px] leading-4 text-muted">
-              相邻段落之间的留白。渲染时转成 padding，不会被标题或列表的边距吃掉。
-            </span>
-          </label>
+        <Group title="区域间距">
+          <div className="col-span-2">
+            <RegionSpacingEditor tokens={tokens} onChange={onChange} />
+          </div>
         </Group>
 
         <Group title="链接">
@@ -453,6 +326,7 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
             }
           />
           <LengthInput
+            syncKey={tokens}
             label="圆角"
             value={tokens.codeBlock.borderRadius}
             onChange={(next) =>

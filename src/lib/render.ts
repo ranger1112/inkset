@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { marked, type Token } from "marked";
 import { highlightToInlineHtml, pickPalette } from "./syntax";
+import { scaleSpacingLength } from "./box-spacing";
 import type { ThemeTokens } from "./theme-schema";
 
 export type RenderMode = "wechat" | "blog";
@@ -84,18 +85,9 @@ function paragraphSpacingAsPadding(margin: string | undefined): Record<string, s
 
   return {
     margin: "0",
-    paddingTop: halfLength(pickTop),
-    paddingBottom: halfLength(pickBottom),
+    paddingTop: scaleSpacingLength(pickTop, 0.5),
+    paddingBottom: scaleSpacingLength(pickBottom, 0.5),
   };
-}
-
-/** 把 `16px` 折半成 `8px`；无法解析的值原样返回 */
-function halfLength(value: string): string {
-  const match = String(value).match(/^(-?\d+(?:\.\d+)?)(px|em|rem|%)$/);
-  if (!match) return value;
-  const number = parseFloat(match[1]);
-  const half = Math.round((number / 2) * 100) / 100;
-  return `${half}${match[2]}`;
 }
 
 const ALIGNMENT = new Set(["left", "center", "right"]);
@@ -229,7 +221,7 @@ export function renderMarkdown(
       background: codeBlock.background,
       borderRadius: codeBlock.borderRadius,
       padding: codeBlock.padding,
-      margin: "20px 0",
+      margin: codeBlock.margin ?? "20px 0",
     });
     const pre = css({
       margin: "0",
@@ -362,7 +354,7 @@ export function renderMarkdown(
       width: "100%",
       fontSize: table.fontSize,
     });
-    return `<section style="${css({ margin: "20px 0", overflowX: "auto" })}"><table style="${tableStyle}">${thead}${tbody}</table></section>\n`;
+    return `<section style="${css({ margin: table.margin ?? "20px 0", overflowX: "auto" })}"><table style="${tableStyle}">${thead}${tbody}</table></section>\n`;
   };
 
   renderer.hr = () => `<hr style="${css(hr)}">\n`;
