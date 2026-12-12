@@ -206,7 +206,7 @@ src/        instrumentation.ts（启动自检与服务端错误日志）
 scripts/    check-*.ts 协议与安全回归 · check:db Postgres 限流集成 · e2e-* 端到端
 prisma/     schema.prisma（… / RateLimitEntry）· migrations/ · seed.ts
 Dockerfile · docker-compose.yml（db + app）
-docs/       theme-protocol.md（完整协议：18 组 tokens 字段表）· *.png 截图
+docs/       theme-protocol.md（完整协议：18 组 tokens 字段表）· manual-qa.md（真机验收）· *.png 截图
 ```
 
 完整协议见 **[docs/theme-protocol.md](docs/theme-protocol.md)**：顶层字段约束、8 种取值类型、18 组 token 的每个字段与渲染映射、版本语义。
@@ -225,7 +225,7 @@ docs/       theme-protocol.md（完整协议：18 组 tokens 字段表）· *.pn
 
 P0 官方画廊 + 管理编辑器 ✅ → P1 账号 / 排版工作台 / 投稿审核 ✅ → P2 收藏 / 创作者主页 ✅ → P3 付费字段 → P4 多平台 renderer（小红书 / 知乎 / 百家号）。
 
-更多截图见 [docs/](docs/)：排版工作台、暗色主题、文章导入、移动端、登录与账号页、管理后台。
+更多截图见 [docs/](docs/)：排版工作台、暗色主题、文章导入、移动端、登录与账号页、管理后台。真机验收步骤见 [docs/manual-qa.md](docs/manual-qa.md)。
 
 ## 参与
 
