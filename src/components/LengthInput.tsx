@@ -83,6 +83,28 @@ export function LengthInput({
               setUnit(parsed.unit);
             }
           }}
+          onKeyDown={(event) => {
+            if (unit === "auto") return;
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setDraft(parsed.number);
+              setUnit(parsed.unit);
+              return;
+            }
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            event.preventDefault();
+            const current = Number(decimalValue(draft, min) ?? parsed.number);
+            // Shift 走 10 倍步进；Esc 放弃未提交的草稿值。
+            const delta =
+              effectiveStep *
+              (event.shiftKey ? 10 : 1) *
+              (event.key === "ArrowUp" ? 1 : -1);
+            const next = Number((current + delta).toFixed(4));
+            if (min !== undefined && next < min) return;
+            const text = String(next);
+            setDraft(text);
+            onChange(`${text}${unit}`);
+          }}
           className="h-10 min-w-0 flex-1 bg-transparent px-2 font-mono text-sm outline-none"
         />
         <select
