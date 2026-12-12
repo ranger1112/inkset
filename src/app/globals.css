@@ -173,8 +173,17 @@ body:has(.typeset-shell) > footer {
   display: none;
 }
 
+/* 排版页把站头合并进工作台自己的工具栏，不再占两层高度。 */
+body:has(.typeset-shell) > header {
+  display: none;
+}
+
 body:has(.typeset-shell) > main {
   min-height: 0;
+}
+
+.typeset-grid {
+  position: relative;
 }
 
 /*
@@ -231,8 +240,8 @@ body:has(.typeset-shell) > main {
  */
 @media (min-width: 1024px) and (max-width: 1279.98px) {
   .typeset-token-panel {
-    position: fixed;
-    top: 65px;
+    position: absolute;
+    top: 0;
     right: 0;
     bottom: 0;
     z-index: 40;
@@ -256,8 +265,8 @@ body:has(.typeset-shell) > main {
   }
 
   .typeset-drawer-backdrop {
-    position: fixed;
-    inset: 65px 0 0;
+    position: absolute;
+    inset: 0;
     z-index: 30;
     display: block;
     background: rgba(22, 20, 18, 0.22);

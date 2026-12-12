@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { BrandMark } from "@/components/BrandMark";
 import { ClipboardButton } from "@/components/ClipboardButton";
 import { LoginDialog } from "@/components/auth/LoginDialog";
+import { SiteNav } from "@/components/SiteNav";
 import { ThemeFavoriteButton } from "@/components/ThemeFavoriteButton";
 import { ThemePreview } from "@/components/ThemePreview";
 import { TokenEditor } from "@/components/typeset/TokenEditor";
@@ -560,18 +562,30 @@ export function TypesetWorkspace({
   return (
     // 桌面端整页占满视口、自身不滚动，滚动交给三栏各自处理；
     // 小屏（< lg）退回整页自然滚动，底部留出视图切换栏的高度。
-    <div className="typeset-shell flex flex-col pb-16 lg:h-[calc(100dvh-65px)] lg:pb-0">
-      {/* 顶栏：一条扁平的工具栏，复制与样式是主操作 */}
+    <div className="typeset-shell flex flex-col pb-16 lg:h-[100dvh] lg:pb-0">
+      {/* 合并后的顶栏：品牌、返回、主题与全部工作台动作都在一条上 */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-3 py-2 sm:px-5 sm:py-2.5">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Link
             href="/"
+            aria-label="Inkset 首页"
+            className="inline-flex min-h-9 shrink-0 items-center gap-2 pr-1 transition hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            <BrandMark className="h-7 w-7 shrink-0" />
+            <span className="display hidden text-sm font-bold tracking-tight sm:inline">
+              Inkset
+            </span>
+          </Link>
+          <span className="h-4 w-px shrink-0 bg-line" />
+          <Link
+            href="/"
+            aria-label="返回画廊"
             className="inline-flex min-h-9 shrink-0 items-center gap-1.5 pr-1 text-xs text-ink-soft transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             <ChevronLeftIcon className="h-3.5 w-3.5" />
-            返回画廊
+            <span className="hidden sm:inline">返回画廊</span>
           </Link>
-          <span className="h-4 w-px shrink-0 bg-line" />
+          <span className="hidden h-4 w-px shrink-0 bg-line sm:block" />
           <h1 className="display truncate text-base font-bold tracking-tight">
             {theme.name}
           </h1>
@@ -739,6 +753,7 @@ export function TypesetWorkspace({
               </span>
             ) : null}
           </div>
+          <SiteNav />
         </div>
       </div>
 
@@ -1005,16 +1020,16 @@ export function TypesetWorkspace({
             </p>
           ) : null}
         </div>
-      </div>
 
-      {stylesOpen ? (
-        <button
-          type="button"
-          aria-label="关闭样式面板"
-          onClick={() => setStylesOpen(false)}
-          className="typeset-drawer-backdrop"
-        />
-      ) : null}
+        {stylesOpen ? (
+          <button
+            type="button"
+            aria-label="关闭样式面板"
+            onClick={() => setStylesOpen(false)}
+            className="typeset-drawer-backdrop"
+          />
+        ) : null}
+      </div>
 
       {loginDialogOpen ? (
         <LoginDialog
