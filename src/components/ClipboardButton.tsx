@@ -7,7 +7,7 @@ import { CheckIcon } from "@/components/icons";
 const labels = {
   idle: "复制到公众号",
   done: "已复制，去公众号粘贴",
-  list: "已复制，列表已转为段落",
+  converted: "已复制",
   error: "复制失败，点此重试",
 };
 
@@ -24,14 +24,26 @@ export function ClipboardButton({
   className?: string;
 }) {
   const [state, setState] = useState<keyof typeof labels>("idle");
-  const copied = state === "done" || state === "list";
+  const [conversion, setConversion] = useState("");
+  const copied = state === "done" || state === "converted";
 
   async function copy() {
     const ok = await copyRichHtml(html);
-    const successState = /<(?:ul|ol)\b/i.test(html) ? "list" : "done";
-    setState(ok ? successState : "error");
+    if (!ok) {
+      setState("error");
+    } else {
+      // 公众号不支持的结构会在复制时被转换，明确告诉用户改了哪些。
+      const notes: string[] = [];
+      if (/<(?:ul|ol)\b/i.test(html)) notes.push("列表转段落");
+      if (/<table\b/i.test(html)) notes.push("表格内联");
+      setConversion(notes.join("，"));
+      setState(notes.length ? "converted" : "done");
+    }
     setTimeout(() => setState("idle"), 2200);
   }
+
+  const text =
+    state === "converted" ? `已复制 · ${conversion}` : labels[state];
 
   return (
     <button
@@ -47,7 +59,7 @@ export function ClipboardButton({
       } ${className}`}
     >
       {copied ? <CheckIcon className="h-4 w-4" /> : null}
-      {labels[state]}
+      {text}
     </button>
   );
 }
