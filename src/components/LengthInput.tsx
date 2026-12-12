@@ -28,6 +28,7 @@ export function LengthInput({
   units = ["px", "em", "rem"],
   syncKey,
   min,
+  step,
 }: {
   label: string;
   value: string | undefined;
@@ -35,6 +36,7 @@ export function LengthInput({
   units?: string[];
   syncKey?: object;
   min?: number;
+  step?: number;
 }) {
   const unitLess = units.includes("");
   const parsed = splitLength(value, "16px", unitLess);
@@ -44,6 +46,9 @@ export function LengthInput({
   const [syncedKey, setSyncedKey] = useState(syncKey);
   // 历史值的单位即使不在当前选项中，也必须准确显示，不能回落成另一单位。
   const availableUnits = units.includes(unit) ? units : [...units, unit];
+  // 行高这类无单位值需要更细的步进；px 用 1，em/rem 用 0.1 更顺手。
+  const effectiveStep =
+    step ?? (unit === "" ? 0.05 : unit === "em" || unit === "rem" ? 0.1 : 1);
 
   // 同值回传时保留 1.0 等编辑草稿；外部恢复空值或不同值时同步单位。
   if (value !== syncedValue || syncKey !== syncedKey) {
@@ -57,11 +62,11 @@ export function LengthInput({
 
   return (
     <span className="block">
-      <span className="mb-1 block text-[11px] text-ink-soft">{label}</span>
+      <span className="mb-1 block text-xs text-ink-soft">{label}</span>
       <div className="flex border border-line bg-background focus-within:border-accent focus-within:outline-solid focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
         <input
           type={unit === "auto" ? "text" : "number"}
-          step="any"
+          step={effectiveStep}
           min={min}
           aria-label={label}
           disabled={unit === "auto"}
@@ -78,7 +83,7 @@ export function LengthInput({
               setUnit(parsed.unit);
             }
           }}
-          className="h-10 min-w-0 flex-1 bg-transparent px-2 font-mono text-[11px] outline-none"
+          className="h-10 min-w-0 flex-1 bg-transparent px-2 font-mono text-sm outline-none"
         />
         <select
           aria-label={`${label}单位`}
@@ -99,7 +104,7 @@ export function LengthInput({
               if (number !== null) onChange(`${number}${next}`);
             }
           }}
-          className="h-10 shrink-0 border-l border-line bg-transparent px-1 font-mono text-[11px] outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+          className="h-10 shrink-0 border-l border-line bg-transparent px-1 font-mono text-xs outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
         >
           {availableUnits.map((item) => (
             <option key={item} value={item}>

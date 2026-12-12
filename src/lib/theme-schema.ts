@@ -12,6 +12,11 @@ const RGB_COLOR =
 const COLOR_VALUE = `(?:${HEX_COLOR}|${RGB_COLOR}|transparent|currentColor)`;
 const COLOR = new RegExp(`^${COLOR_VALUE}$`, "i");
 
+/** 编辑器的颜色草稿校验：只放行协议允许的颜色写法。 */
+export function isThemeColor(value: string): boolean {
+  return COLOR.test(value.trim());
+}
+
 const LENGTH_ONE = /^-?\d+(\.\d+)?(px|em|rem|%|vh|vw)?$/;
 const LENGTH_LIST =
   /^(-?\d+(\.\d+)?(px|em|rem|%|vh|vw)?|auto)(\s+(-?\d+(\.\d+)?(px|em|rem|%|vh|vw)?|auto)){0,3}$/;

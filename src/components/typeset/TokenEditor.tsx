@@ -1,9 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { LengthInput } from "@/components/LengthInput";
 import { RegionSpacingEditor } from "@/components/RegionSpacingEditor";
 import { applyBodyStyle, resolveBodyStyle } from "@/lib/body-style";
-import type { ThemeTokens } from "@/lib/theme-schema";
+import { isThemeColor, type ThemeTokens } from "@/lib/theme-schema";
 
 /**
  * 协议只接受这 4 个预置字体栈，逐字符一致。
@@ -23,13 +24,30 @@ const FONT_STACKS = [
   { label: "系统 UI", value: "system-ui, -apple-system, sans-serif" },
 ];
 
-const FONT_WEIGHTS = ["normal", "bold", "500", "600", "700", "800", "900"];
+const FONT_WEIGHTS = [
+  { value: "normal", label: "常规" },
+  { value: "bold", label: "加粗" },
+  { value: "500", label: "中等" },
+  { value: "600", label: "半粗" },
+  { value: "700", label: "粗体" },
+  { value: "800", label: "特粗" },
+  { value: "900", label: "超粗" },
+];
+
+export type TokenGroup =
+  | "body"
+  | "headings"
+  | "spacing"
+  | "link"
+  | "blockquote"
+  | "inlineCode"
+  | "codeBlock";
 
 type Props = {
   tokens: ThemeTokens;
   onChange: (next: ThemeTokens) => void;
-  onReset: () => void;
-  dirty: boolean;
+  /** 每组的已修改状态：用来点小圆点。 */
+  changedGroups?: Partial<Record<TokenGroup, boolean>>;
 };
 
 function ColorInput({
@@ -43,16 +61,29 @@ function ColorInput({
   onChange: (next: string) => void;
   hint?: string;
 }) {
+  // 草稿允许暂时不合法，只有通过协议校验才回传；预览不会因为打错一个字消失。
+  const [draft, setDraft] = useState(value ?? "");
+  const [synced, setSynced] = useState(value);
+  if (value !== synced) {
+    setSynced(value);
+    setDraft(value ?? "");
+  }
+  // 空串是编辑中的过渡态（例如清空重输），不算错误；失焦后回退到旧值。
+  const valid = draft.trim() === "" || isThemeColor(draft);
   // 只有 #rrggbb 能直接填进 <input type="color">，其它写法给个白色兜底
   const swatch = /^#[0-9a-fA-F]{6}$/.test(value ?? "") ? value! : "#ffffff";
 
   return (
     <label className="block">
       <span className="mb-1 flex items-baseline justify-between gap-2">
-        <span className="text-[11px] text-ink-soft">{label}</span>
-        {hint ? <span className="text-[10px] text-muted">{hint}</span> : null}
+        <span className="text-xs text-ink-soft">{label}</span>
+        {hint ? <span className="text-[11px] text-muted">{hint}</span> : null}
       </span>
-      <div className="flex items-stretch border border-line bg-background">
+      <div
+        className={`flex items-stretch border bg-background ${
+          valid ? "border-line" : "border-red-400"
+        }`}
+      >
         <input
           type="color"
           value={swatch}
@@ -62,11 +93,25 @@ function ColorInput({
         />
         <input
           type="text"
-          value={value ?? ""}
-          onChange={(event) => onChange(event.target.value)}
-          className="h-10 min-w-0 flex-1 border-l border-line bg-transparent px-2 font-mono text-[11px] outline-none focus:border-accent"
+          value={draft}
+          aria-label={`${label}色值`}
+          aria-invalid={!valid}
+          onChange={(event) => {
+            const next = event.target.value;
+            setDraft(next);
+            if (isThemeColor(next)) onChange(next);
+          }}
+          onBlur={() => {
+            if (!isThemeColor(draft)) setDraft(value ?? "");
+          }}
+          className="h-10 min-w-0 flex-1 border-l border-line bg-transparent px-2 font-mono text-xs outline-none focus:border-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
         />
       </div>
+      {!valid ? (
+        <span role="alert" className="mt-1 block text-[11px] leading-4 text-red-600">
+          颜色格式不合法，预览保留上一次有效值
+        </span>
+      ) : null}
     </label>
   );
 }
@@ -74,21 +119,46 @@ function ColorInput({
 function Group({
   title,
   children,
+  defaultOpen = true,
+  modified = false,
 }: {
   title: string;
   children: React.ReactNode;
+  defaultOpen?: boolean;
+  modified?: boolean;
 }) {
   return (
-    <details open className="border-b border-line py-3 last:border-b-0">
-      <summary className="block w-full cursor-pointer py-2 text-xs font-medium text-ink-soft">
-        {title}
+    <details
+      open={defaultOpen}
+      className="border-b border-line py-1 last:border-b-0"
+    >
+      <summary className="flex cursor-pointer list-none items-center justify-between py-2.5 text-[13px] font-medium text-ink-soft [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-2">
+          {title}
+          {modified ? (
+            <span
+              aria-label="已修改"
+              title="已修改"
+              className="h-1.5 w-1.5 rounded-full bg-accent"
+            />
+          ) : null}
+        </span>
+        <span aria-hidden className="text-[10px] text-muted">
+          ▾
+        </span>
       </summary>
-      <div className="mt-3 grid grid-cols-2 gap-3">{children}</div>
+      <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-3 pb-3">
+        {children}
+      </div>
     </details>
   );
 }
 
-export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
+export function TokenEditor({
+  tokens,
+  onChange,
+  changedGroups,
+}: Props) {
   function patch(fn: (draft: ThemeTokens) => void) {
     // 结构化克隆一层，避免直接改父组件持有的对象
     const next = JSON.parse(JSON.stringify(tokens)) as ThemeTokens;
@@ -99,25 +169,17 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
   // 正文字号 / 行高 / 颜色真正生效的是「段落合成值」，
   // 直接读 page.* 会拿到被 paragraph 覆盖掉的假值
   const body = resolveBodyStyle(tokens);
+  const unitlessLineHeight =
+    body.lineHeight && /^\d+(?:\.\d+)?$/.test(body.lineHeight)
+      ? Number(body.lineHeight)
+      : null;
 
   return (
     <div className="bg-card">
-      <div className="flex items-center justify-between border-b border-rule px-4 py-3">
-        <span className="eyebrow">主题细节</span>
-        <button
-          type="button"
-          onClick={onReset}
-          disabled={!dirty}
-          className="inline-flex min-h-9 items-center px-1 text-[11px] text-muted transition hover:text-foreground disabled:opacity-40"
-        >
-          恢复原样
-        </button>
-      </div>
-
       <div className="px-4">
-        <Group title="正文">
+        <Group title="正文" modified={changedGroups?.body}>
           <label className="col-span-2 block">
-            <span className="mb-1 block text-[11px] text-ink-soft">字体</span>
+            <span className="mb-1 block text-xs text-ink-soft">字体</span>
             <select
               value={tokens.page.fontFamily ?? FONT_STACKS[0].value}
               onChange={(event) =>
@@ -125,7 +187,7 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
                   draft.page.fontFamily = event.target.value;
                 })
               }
-              className="h-10 w-full border border-line bg-background px-2 text-[11px] outline-none focus:border-accent"
+              className="h-10 w-full border border-line bg-background px-2 text-sm outline-none focus:border-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
             >
               {FONT_STACKS.map((stack) => (
                 <option key={stack.label} value={stack.value}>
@@ -141,13 +203,35 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
             value={body.fontSize}
             onChange={(next) => onChange(applyBodyStyle(tokens, { fontSize: next }))}
           />
-          <LengthInput
-            syncKey={tokens}
-            label="行高"
-            value={body.lineHeight}
-            units={["", "px", "em", "rem"]}
-            onChange={(next) => onChange(applyBodyStyle(tokens, { lineHeight: next }))}
-          />
+          <div className="block">
+            <LengthInput
+              syncKey={tokens}
+              label="行高"
+              value={body.lineHeight}
+              units={["", "px", "em", "rem"]}
+              onChange={(next) => onChange(applyBodyStyle(tokens, { lineHeight: next }))}
+            />
+            {unitlessLineHeight !== null ? (
+              <div className="mt-2 flex items-center gap-2">
+                <span className="font-mono text-[10px] text-muted">1.2</span>
+                <input
+                  type="range"
+                  min={1.2}
+                  max={3}
+                  step={0.05}
+                  value={Math.min(3, Math.max(1.2, unitlessLineHeight))}
+                  onChange={(event) =>
+                    onChange(
+                      applyBodyStyle(tokens, { lineHeight: event.target.value }),
+                    )
+                  }
+                  aria-label="正文行高滑块"
+                  className="h-1 min-w-0 flex-1 cursor-pointer appearance-none bg-line accent-accent"
+                />
+                <span className="font-mono text-[10px] text-muted">3.0</span>
+              </div>
+            ) : null}
+          </div>
           <ColorInput
             label="文字颜色"
             value={body.color}
@@ -164,10 +248,10 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
           />
         </Group>
 
-        <Group title="标题">
+        <Group title="标题" modified={changedGroups?.headings}>
           <LengthInput
             syncKey={tokens}
-            label="h1 字号"
+            label="一级标题字号"
             value={tokens.headings.h1.fontSize}
             onChange={(next) =>
               patch((draft) => {
@@ -177,7 +261,7 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
           />
           <LengthInput
             syncKey={tokens}
-            label="h2 字号"
+            label="二级标题字号"
             value={tokens.headings.h2.fontSize}
             onChange={(next) =>
               patch((draft) => {
@@ -187,7 +271,7 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
           />
           <LengthInput
             syncKey={tokens}
-            label="h3 字号"
+            label="三级标题字号"
             value={tokens.headings.h3.fontSize}
             onChange={(next) =>
               patch((draft) => {
@@ -196,7 +280,7 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
             }
           />
           <label className="block">
-            <span className="mb-1 block text-[11px] text-ink-soft">h2 字重</span>
+            <span className="mb-1 block text-xs text-ink-soft">二级标题字重</span>
             <select
               value={tokens.headings.h2.fontWeight ?? "700"}
               onChange={(event) =>
@@ -204,11 +288,11 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
                   draft.headings.h2.fontWeight = event.target.value;
                 })
               }
-              className="h-10 w-full border border-line bg-background px-2 text-[11px] outline-none focus:border-accent"
+              className="h-10 w-full border border-line bg-background px-2 text-sm outline-none focus:border-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
             >
               {FONT_WEIGHTS.map((weight) => (
-                <option key={weight} value={weight}>
-                  {weight}
+                <option key={weight.value} value={weight.value}>
+                  {weight.label}
                 </option>
               ))}
             </select>
@@ -237,13 +321,17 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
           />
         </Group>
 
-        <Group title="区域间距">
+        <Group title="区域间距" modified={changedGroups?.spacing}>
           <div className="col-span-2">
             <RegionSpacingEditor tokens={tokens} onChange={onChange} />
           </div>
         </Group>
 
-        <Group title="链接">
+        <Group
+          title="链接"
+          defaultOpen={false}
+          modified={changedGroups?.link}
+        >
           <ColorInput
             label="链接颜色"
             value={tokens.link.color}
@@ -255,7 +343,11 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
           />
         </Group>
 
-        <Group title="引用">
+        <Group
+          title="引用"
+          defaultOpen={false}
+          modified={changedGroups?.blockquote}
+        >
           <ColorInput
             label="文字颜色"
             value={tokens.blockquote.color}
@@ -285,7 +377,11 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
           />
         </Group>
 
-        <Group title="行内代码">
+        <Group
+          title="行内代码"
+          defaultOpen={false}
+          modified={changedGroups?.inlineCode}
+        >
           <ColorInput
             label="背景"
             value={tokens.inlineCode.background}
@@ -306,7 +402,11 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
           />
         </Group>
 
-        <Group title="代码块">
+        <Group
+          title="代码块"
+          defaultOpen={false}
+          modified={changedGroups?.codeBlock}
+        >
           <ColorInput
             label="背景"
             value={tokens.codeBlock.background}
@@ -336,7 +436,7 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
             }
           />
           <label className="block">
-            <span className="mb-1 block text-[11px] text-ink-soft">外框</span>
+            <span className="mb-1 block text-xs text-ink-soft">外框</span>
             <select
               value={tokens.codeBlock.frame ?? "plain"}
               onChange={(event) =>
@@ -345,14 +445,14 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
                     event.target.value === "mac" ? "mac" : "plain";
                 })
               }
-              className="h-10 w-full border border-line bg-background px-2 text-[11px] outline-none focus:border-accent"
+              className="h-10 w-full border border-line bg-background px-2 text-sm outline-none focus:border-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
             >
               <option value="plain">普通</option>
               <option value="mac">Mac 窗口</option>
             </select>
           </label>
           <label className="block">
-            <span className="mb-1 block text-[11px] text-ink-soft">语法高亮</span>
+            <span className="mb-1 block text-xs text-ink-soft">语法高亮</span>
             <select
               value={tokens.codeBlock.highlight ?? "on"}
               onChange={(event) =>
@@ -361,7 +461,7 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
                     event.target.value === "off" ? "off" : "on";
                 })
               }
-              className="h-10 w-full border border-line bg-background px-2 text-[11px] outline-none focus:border-accent"
+              className="h-10 w-full border border-line bg-background px-2 text-sm outline-none focus:border-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
             >
               <option value="on">开启（按背景自动配色）</option>
               <option value="off">关闭</option>
@@ -370,7 +470,7 @@ export function TokenEditor({ tokens, onChange, onReset, dirty }: Props) {
         </Group>
       </div>
 
-      <p className="border-t border-line px-4 py-2.5 text-[10px] leading-4 text-muted">
+      <p className="border-t border-line px-4 py-2.5 text-[11px] leading-4 text-muted">
         所有改动都要通过主题协议白名单校验，非法值会在预览时被拒绝。
       </p>
     </div>

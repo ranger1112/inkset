@@ -14,6 +14,12 @@ type SaveState = "idle" | "saving" | "saved" | "error";
 type SaveResult = { ok: true; id: string | null } | { ok: false };
 const SAVE_DELAY = 1500;
 
+/**
+ * 未登录用户的正文与主题解耦：换主题只换皮肤，文章始终是同一篇。
+ * 旧版本按 slug 分键存稿，读取时迁移一次，避免升级后丢稿。
+ */
+export const GUEST_ARTICLE_KEY = "inkset:draft";
+
 export function readStorage(key: string) {
   try {
     return window.localStorage.getItem(key);
@@ -84,7 +90,7 @@ export function useArticleDraft(
   owner: string | undefined, slug: string, initialText: string, initial: CloudDraft | null,
   requestedDraftId: string | null, localId: string | null,
 ) {
-  const guestKey = `inkset:draft:${slug}`;
+  const guestKey = GUEST_ARTICLE_KEY;
   const keyForId = useCallback((id: string) => `inkset:article:${owner}:draft:${id}`, [owner]);
   // 排版页按账号、草稿和主题重挂载。每个实例只处理自己的请求和缓存。
   const doc = useRef({
@@ -177,6 +183,14 @@ export function useArticleDraft(
         d.localId = editId();
         let saved = readStorage(guestKey);
         if (saved === null) {
+          const legacyKey = `inkset:draft:${slug}`;
+          const legacy = readStorage(legacyKey);
+          if (legacy !== null) {
+            if (writeStorage(guestKey, legacy)) writeStorage(legacyKey, null);
+            saved = legacy;
+          }
+        }
+        if (saved === null) {
           saved = readStorage("inkset:studio-markdown");
           if (saved !== null && writeStorage(guestKey, saved)) writeStorage("inkset:studio-markdown", null);
         }
@@ -189,9 +203,9 @@ export function useArticleDraft(
       if (!active.current) return;
       showDocument();
       if (!owner && d.localId) {
+        // 把未登录 id 同步进地址栏：登录弹窗成功后需要带着它回来取交接正文。
+        setTypesetQuery("local", d.localId);
         const url = new URL(window.location.href);
-        url.searchParams.delete("draft");
-        url.searchParams.set("local", d.localId);
         setLoginHref(`/login?next=${encodeURIComponent(url.pathname + url.search + url.hash)}`);
       }
       setRestored(d.text !== initialText && !d.conflict);
@@ -368,15 +382,21 @@ export function useArticleDraft(
     void persistDraft();
   }
 
+  /** 登录前把未登录正文交给下一个账号会话；登录成功后由 owner 分支取回。 */
+  function stageLoginHandoff(): boolean {
+    const d = doc.current;
+    if (owner || !d.ready || !d.localId) return false;
+    const snapshot = JSON.stringify({ slug, markdown: d.text, undo: d.undo });
+    return writeStorage(`inkset:guest-handoff:${d.localId}`, snapshot);
+  }
+
   function loginWithDraft(event: MouseEvent<HTMLAnchorElement>) {
     if (event.type === "auxclick" && event.button !== 1) return;
-    const d = doc.current;
-    if (owner || !d.ready || !d.localId) {
+    if (owner) {
       event.preventDefault();
       return;
     }
-    const snapshot = JSON.stringify({ slug, markdown: d.text, undo: d.undo });
-    if (!writeStorage(`inkset:guest-handoff:${d.localId}`, snapshot)) {
+    if (!stageLoginHandoff()) {
       event.preventDefault();
       setDraftError("浏览器无法暂存登录前的正文，请先复制文章。");
     }
@@ -401,5 +421,5 @@ export function useArticleDraft(
   }, [owner, persistDraft]);
 
   return { markdown, dirty, ready, canUndo, conflict, unavailable, restored, saveState, savedAt, draftError,
-    changeMarkdown, resolveConflict, persistDraft, saveAsNew, loginWithDraft, loginHref };
+    changeMarkdown, resolveConflict, persistDraft, saveAsNew, loginWithDraft, stageLoginHandoff, loginHref };
 }

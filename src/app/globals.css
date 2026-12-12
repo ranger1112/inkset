@@ -8,7 +8,8 @@
   --accent-soft: #fceae4;
   --line: #e5ddd2;
   --line-strong: #cfc4b5;
-  --muted: #8a8177;
+  /* 辅助文字要能读：原 #8a8177 在纸色上只有 3.6:1，调到 4.5:1 以上 */
+  --muted: #6f675e;
   --ink-soft: #575049;
   --card: #ffffff;
   --rule: #161412;
@@ -187,6 +188,19 @@ body:has(.typeset-shell) > main {
       5px
       var(--col-tokens, 340px);
   }
+
+  /* 收起第三栏：回到两栏，把宽度让给正文和预览 */
+  .typeset-grid[data-styles-collapsed="true"] {
+    grid-template-columns:
+      minmax(320px, 1fr)
+      5px
+      var(--col-preview, 460px);
+  }
+
+  .typeset-grid[data-styles-collapsed="true"] .typeset-token-panel,
+  .typeset-grid[data-styles-collapsed="true"] [data-typeset-divider="tokens"] {
+    display: none;
+  }
 }
 
 /* 单列时把分隔线也一并收掉，避免多出一行 */
@@ -196,12 +210,59 @@ body:has(.typeset-shell) > main {
   }
 }
 
+/*
+ * 1024–1279px：三栏放不下，样式面板改成右侧抽屉。
+ * 面板 DOM 仍留在网格里，但 position: fixed 不占列；
+ * 关闭时移出视口，xl 以上恢复成正常网格列。
+ */
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  .typeset-token-panel {
+    position: fixed;
+    top: 65px;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    display: flex;
+    width: min(360px, 88vw);
+    background: var(--card);
+    border-left: 1px solid var(--line);
+    box-shadow: var(--shadow-lift);
+    transition: transform 180ms ease;
+  }
+
+  .typeset-token-panel[data-open="false"] {
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateX(100%);
+  }
+
+  .typeset-token-panel[data-open="true"] {
+    visibility: visible;
+    transform: translateX(0);
+  }
+
+  .typeset-drawer-backdrop {
+    position: fixed;
+    inset: 65px 0 0;
+    z-index: 30;
+    display: block;
+    background: rgba(22, 20, 18, 0.22);
+  }
+}
+
+@media (max-width: 1023.98px), (min-width: 1280px) {
+  .typeset-drawer-backdrop {
+    display: none;
+  }
+}
+
 .eyebrow {
   font-family: var(--font-mono);
   /* 11px 是辅助信息的可读下限；9px 在移动端几乎看不清 */
   font-size: 0.75rem;
   line-height: 1.5;
-  letter-spacing: 0.22em;
+  /* 0.22em 的全大写字距在中文界面里太散，收到 0.14em */
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--muted);
 }

@@ -55,13 +55,15 @@ export default async function TypesetPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ variant?: string; draft?: string; local?: string }>;
+  searchParams: Promise<{ variant?: string; draft?: string; local?: string; save?: string }>;
 }) {
   const { slug } = await params;
   const query = await searchParams;
   const variantId = typeof query.variant === "string" ? query.variant : null;
   const draftId = typeof query.draft === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(query.draft) ? query.draft : null;
   const localId = typeof query.local === "string" && /^[a-f\d]{32}$/.test(query.local) ? query.local : null;
+  // 登录成功后回到本页时自动续上「保存风格」动作。
+  const resumeSave = query.save === "1";
 
   const theme = await prisma.theme.findUnique({
     where: { slug },
@@ -151,6 +153,7 @@ export default async function TypesetPage({
       localId={localId}
       variant={initialVariant}
       user={session ? { id: session.user.id, name: session.user.name } : null}
+      initialSaveOpen={resumeSave}
     />
   );
 }

@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ClipboardButton } from "@/components/ClipboardButton";
+import { LoginDialog } from "@/components/auth/LoginDialog";
 import { ThemeFavoriteButton } from "@/components/ThemeFavoriteButton";
 import { ThemePreview } from "@/components/ThemePreview";
 import { TokenEditor } from "@/components/typeset/TokenEditor";
 import { useColumnResize } from "@/components/typeset/useColumnResize";
 import {
+  GUEST_ARTICLE_KEY,
   readStorage,
   setTypesetQuery,
   useArticleDraft,
@@ -21,8 +23,22 @@ import { SAMPLE_MARKDOWN } from "@/lib/sample";
 import { stableStringify } from "@/lib/stable-json";
 import { countWords } from "@/lib/word-count";
 import { tokensSchema, type ThemeTokens } from "@/lib/theme-schema";
+import { useFocusTrap } from "@/lib/use-focus-trap";
 
 const STORAGE_VARIANT = "inkset:typeset-variant";
+const STORAGE_VARIANT_PREFIX = "inkset:typeset-variant:";
+
+/** 每个主题独立记住自己的微调；旧版单键保留给现有用户与测试。 */
+function variantStorageKey(slug: string) {
+  return `${STORAGE_VARIANT_PREFIX}${slug}`;
+}
+
+type MobileView = "editor" | "preview" | "tokens";
+
+type TokenHistory = {
+  past: ThemeTokens[];
+  future: ThemeTokens[];
+};
 
 type BaseTheme = {
   slug: string;
@@ -62,6 +78,64 @@ function formatClock(date: Date): string {
   ).padStart(2, "0")}`;
 }
 
+/** 只取「正文」分组真正控制的字段，段间距变化不点亮这一组。 */
+function bodySnapshot(tokens: ThemeTokens) {
+  return {
+    fontFamily: tokens.page.fontFamily,
+    fontSize: tokens.page.fontSize,
+    lineHeight: tokens.page.lineHeight,
+    color: tokens.page.color,
+    background: tokens.page.background,
+    paragraph: {
+      fontSize: tokens.paragraph.fontSize,
+      lineHeight: tokens.paragraph.lineHeight,
+      color: tokens.paragraph.color,
+    },
+  };
+}
+
+function headingSnapshot(tokens: ThemeTokens) {
+  return {
+    h1: {
+      fontSize: tokens.headings.h1.fontSize,
+      color: tokens.headings.h1.color,
+    },
+    h2: {
+      fontSize: tokens.headings.h2.fontSize,
+      fontWeight: tokens.headings.h2.fontWeight,
+      color: tokens.headings.h2.color,
+      lineHeight: tokens.headings.h2.lineHeight,
+    },
+    h3: {
+      fontSize: tokens.headings.h3.fontSize,
+      color: tokens.headings.h3.color,
+    },
+  };
+}
+
+/** 区域间距编辑器横跨多个 token 子树，单独抽一份可比较的快照。 */
+function spacingSnapshot(tokens: ThemeTokens) {
+  return {
+    page: tokens.page.padding,
+    paragraph: tokens.paragraph.margin,
+    headings: [
+      tokens.headings.h1.margin,
+      tokens.headings.h2.margin,
+      tokens.headings.h3.margin,
+      tokens.headings.h4.margin,
+      tokens.headings.h5.margin,
+      tokens.headings.h6.margin,
+    ],
+    blockquote: tokens.blockquote.margin,
+    codeBlock: tokens.codeBlock.margin,
+    table: tokens.table.margin,
+    hr: tokens.hr.margin,
+    image: tokens.image.margin,
+    list: tokens.list.margin,
+    listItem: tokens.listItem.margin,
+  };
+}
+
 export function TypesetWorkspace({
   theme,
   themes,
@@ -72,6 +146,7 @@ export function TypesetWorkspace({
   localId,
   variant,
   user,
+  initialSaveOpen,
 }: {
   theme: BaseTheme;
   /** 主题切换下拉的数据源 */
@@ -84,33 +159,68 @@ export function TypesetWorkspace({
   localId: string | null;
   variant: InitialVariant | null;
   user: { id: string; name: string } | null;
+  /** 登录后回到本页时自动续上「保存风格」 */
+  initialSaveOpen: boolean;
 }) {
   const router = useRouter();
   const { markdown, dirty: dirtyMarkdown, ready, canUndo, conflict, unavailable, restored, saveState,
-    savedAt, draftError, changeMarkdown, resolveConflict, persistDraft, saveAsNew, loginWithDraft, loginHref } =
+    savedAt, draftError, changeMarkdown, resolveConflict, persistDraft, saveAsNew, stageLoginHandoff } =
     useArticleDraft(user?.id, theme.slug, initialMarkdown, initialDraft, requestedDraftId, localId);
   const [switching, setSwitching] = useState(false);
   // 当前正在编辑的风格。保存成功后要回写 id，否则再点保存会重复建副本。
   const [activeVariant, setActiveVariant] = useState<InitialVariant | null>(variant);
-  const [tokens, setTokens] = useState<ThemeTokens>(variant?.tokens ?? theme.tokens);
+  // tokens 是当前值，previewTokens 是最后一次通过协议校验的值：
+  // 输入中出现非法中间态时，预览继续用上一份合法 tokens 渲染。
+  const [tokenState, setTokenState] = useState(() => {
+    const initial = variant?.tokens ?? theme.tokens;
+    return { tokens: initial, previewTokens: initial };
+  });
+  const tokens = tokenState.tokens;
+  const previewTokens = tokenState.previewTokens;
+  const [history, setHistory] = useState<TokenHistory>({ past: [], future: [] });
+  const [resetNotice, setResetNotice] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [saveNotice, setSaveNotice] = useState("");
-  const [nameDialogOpen, setNameDialogOpen] = useState(false);
+  const [nameDialogOpen, setNameDialogOpen] = useState(
+    initialSaveOpen && Boolean(user),
+  );
+  const [loginDialogOpen, setLoginDialogOpen] = useState(false);
   const [variantName, setVariantName] = useState(
     variant?.name ?? `${theme.name} · 我的版本`,
   );
 
+  // 窄屏用三视图切换；1024–1279px 用右侧抽屉；≥1280px 三栏常驻。
+  const [mobileView, setMobileView] = useState<MobileView>("editor");
+  const [stylesOpen, setStylesOpen] = useState(false);
+  // xl 以上三栏常驻，但允许把第三栏收起来给正文/预览让位。
+  const [tokensCollapsed, setTokensCollapsed] = useState(false);
+  const [compareOriginal, setCompareOriginal] = useState(false);
+
   const restoredRef = useRef(false);
+  // 连续输入合并成一步撤销：2.2 不会拆成 2 → 2.2 两条历史。
+  const lastTokensChangeAt = useRef(0);
   const gridRef = useRef<HTMLDivElement>(null);
+  const nameDialogRef = useFocusTrap<HTMLDivElement>(nameDialogOpen);
   const { widths, onPointerDown, onPointerMove, onPointerUp, reset } =
     useColumnResize(gridRef);
+
+  /** 只把合法 tokens 记为「最后一次可用预览」，非法中间态只更新编辑值。 */
+  function setTokens(next: ThemeTokens) {
+    setTokenState((previous) =>
+      tokensSchema.safeParse(next).success
+        ? { tokens: next, previewTokens: next }
+        : { ...previous, tokens: next },
+    );
+  }
 
   useEffect(() => {
     if (restoredRef.current || variant) return;
     restoredRef.current = true;
-    const savedVariant = readStorage(STORAGE_VARIANT);
+    // 先读当前主题的独立缓存；旧版单键缓存兼容一次。
+    const savedVariant =
+      readStorage(variantStorageKey(theme.slug)) ?? readStorage(STORAGE_VARIANT);
     if (!savedVariant) return;
     try {
       const parsed = JSON.parse(savedVariant) as { slug?: string; tokens?: ThemeTokens };
@@ -123,7 +233,8 @@ export function TypesetWorkspace({
     }
   }, [theme.slug, variant]);
 
-  // 微调结果同时存本地：未登录用户下次回来还能接着调。
+  // 微调结果按主题分别缓存：换主题再换回来，之前的调整还在。
+  // 旧版单键也写一份，现有用户和测试不需要迁移就能继续读。
   // 基准是「当前风格的 tokens」而不是「原主题 tokens」——
   // 打开已保存风格时不该立刻被判成脏，也不该覆盖掉本地缓存。
   const baseTokens = activeVariant?.tokens ?? theme.tokens;
@@ -131,33 +242,139 @@ export function TypesetWorkspace({
     () => stableStringify(tokens) !== stableStringify(baseTokens),
     [tokens, baseTokens],
   );
+  const changedGroups = useMemo(() => {
+    const differs = (a: unknown, b: unknown) =>
+      stableStringify(a) !== stableStringify(b);
+    return {
+      body: differs(bodySnapshot(tokens), bodySnapshot(baseTokens)),
+      headings: differs(headingSnapshot(tokens), headingSnapshot(baseTokens)),
+      spacing: differs(spacingSnapshot(tokens), spacingSnapshot(baseTokens)),
+      link: differs(tokens.link, baseTokens.link),
+      blockquote: differs(
+        {
+          color: tokens.blockquote.color,
+          background: tokens.blockquote.background,
+          borderLeft: tokens.blockquote.borderLeft,
+        },
+        {
+          color: baseTokens.blockquote.color,
+          background: baseTokens.blockquote.background,
+          borderLeft: baseTokens.blockquote.borderLeft,
+        },
+      ),
+      inlineCode: differs(
+        {
+          background: tokens.inlineCode.background,
+          color: tokens.inlineCode.color,
+        },
+        {
+          background: baseTokens.inlineCode.background,
+          color: baseTokens.inlineCode.color,
+        },
+      ),
+      codeBlock: differs(
+        {
+          background: tokens.codeBlock.background,
+          color: tokens.codeBlock.color,
+          borderRadius: tokens.codeBlock.borderRadius,
+          frame: tokens.codeBlock.frame,
+          highlight: tokens.codeBlock.highlight,
+        },
+        {
+          background: baseTokens.codeBlock.background,
+          color: baseTokens.codeBlock.color,
+          borderRadius: baseTokens.codeBlock.borderRadius,
+          frame: baseTokens.codeBlock.frame,
+          highlight: baseTokens.codeBlock.highlight,
+        },
+      ),
+    };
+  }, [tokens, baseTokens]);
 
   useEffect(() => {
-    if (!dirty) {
+    // 已保存风格的基准值也要缓存：换主题会丢掉 ?variant=，换回来时靠它恢复。
+    if (!dirty && !activeVariant) {
+      writeStorage(variantStorageKey(theme.slug), null);
       writeStorage(STORAGE_VARIANT, null);
       return;
     }
-    writeStorage(
-      STORAGE_VARIANT,
-      JSON.stringify({ slug: theme.slug, tokens }),
-    );
-  }, [dirty, tokens, theme.slug]);
+    const payload = JSON.stringify({ slug: theme.slug, tokens });
+    writeStorage(variantStorageKey(theme.slug), payload);
+    writeStorage(STORAGE_VARIANT, payload);
+  }, [dirty, tokens, theme.slug, activeVariant]);
+
+  // 登录后的 ?save=1 只负责打开一次保存弹窗，随后从地址栏清掉。
+  useEffect(() => {
+    if (!initialSaveOpen) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("save")) return;
+    url.searchParams.delete("save");
+    window.history.replaceState(null, "", url);
+  }, [initialSaveOpen]);
+
+  useEffect(() => {
+    if (!nameDialogOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setNameDialogOpen(false);
+      setSaveError("");
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [nameDialogOpen]);
 
   // 客户端直接渲染：renderMarkdown 是纯函数（marked + tokens，不碰 DB），
   // 没必要每次都发一轮 POST。敲字与拉色板都是 0ms 同步反馈，
   // 也不再需要「渲染中…」这类网络态。
+  // 非法样式值时用 previewTokens 继续渲染，避免整个预览突然消失。
+  const parsedTokens = useMemo(() => tokensSchema.safeParse(tokens), [tokens]);
+  const previewParsed = useMemo(
+    () => tokensSchema.safeParse(previewTokens),
+    [previewTokens],
+  );
+  const originalParsed = useMemo(
+    () => tokensSchema.safeParse(theme.tokens),
+    [theme.tokens],
+  );
   const rendered = useMemo(() => {
-    const parsed = tokensSchema.safeParse(tokens);
-    if (!parsed.success) {
+    // 按住「看原样」时直接用基准 tokens 渲染，松开立刻回到当前微调。
+    if (compareOriginal) {
+      if (!originalParsed.success) {
+        return { html: "", error: "原始主题样式不可用" };
+      }
+      try {
+        return {
+          html: renderMarkdown(markdown, originalParsed.data, {
+            mode: "wechat",
+            breaks: true,
+          }),
+          error: "",
+        };
+      } catch (error) {
+        return {
+          html: "",
+          error: error instanceof Error ? error.message : "渲染失败",
+        };
+      }
+    }
+    const source = parsedTokens.success
+      ? parsedTokens.data
+      : previewParsed.success
+        ? previewParsed.data
+        : null;
+    if (!source) {
       return {
         html: "",
-        error: "主题 tokens 不合法，请检查当前微调值",
+        error: "样式值不合法，且没有可用的上一次预览",
       };
     }
+    const styleError = parsedTokens.success
+      ? ""
+      : "样式值不合法，预览保留上一次有效结果";
     try {
       return {
-        html: renderMarkdown(markdown, parsed.data, { mode: "wechat", breaks: true }),
-        error: "",
+        html: renderMarkdown(markdown, source, { mode: "wechat", breaks: true }),
+        error: styleError,
       };
     } catch (error) {
       return {
@@ -165,7 +382,7 @@ export function TypesetWorkspace({
         error: error instanceof Error ? error.message : "渲染失败",
       };
     }
-  }, [markdown, tokens]);
+  }, [markdown, parsedTokens, previewParsed, originalParsed, compareOriginal]);
 
   const html = rendered.html;
   const words = useMemo(() => countWords(markdown), [markdown]);
@@ -182,6 +399,65 @@ export function TypesetWorkspace({
             ? `已保存 ${formatClock(savedAt)}`
             : "自动保存";
 
+  function updateTokens(next: ThemeTokens) {
+    if (stableStringify(next) === stableStringify(tokens)) return;
+    const now = Date.now();
+    const coalesce = now - lastTokensChangeAt.current < 600;
+    lastTokensChangeAt.current = now;
+    setHistory((previous) =>
+      coalesce
+        ? { past: previous.past, future: [] }
+        : { past: [...previous.past.slice(-49), tokens], future: [] },
+    );
+    setTokens(next);
+    setResetNotice(false);
+    setSaveNotice("");
+  }
+
+  function undoStyles() {
+    const previous = history.past[history.past.length - 1];
+    if (!previous) return;
+    lastTokensChangeAt.current = 0;
+    setHistory({
+      past: history.past.slice(0, -1),
+      future: [tokens, ...history.future].slice(0, 50),
+    });
+    setTokens(previous);
+    setResetNotice(false);
+    setSaveNotice("");
+  }
+
+  function redoStyles() {
+    const next = history.future[0];
+    if (!next) return;
+    lastTokensChangeAt.current = 0;
+    setHistory({
+      past: [...history.past.slice(-49), tokens],
+      future: history.future.slice(1),
+    });
+    setTokens(next);
+    setResetNotice(false);
+    setSaveNotice("");
+  }
+
+  function clearVariantCache() {
+    writeStorage(variantStorageKey(theme.slug), null);
+    writeStorage(STORAGE_VARIANT, null);
+  }
+
+  function resetStyles() {
+    if (!dirty) return;
+    lastTokensChangeAt.current = 0;
+    setHistory((previous) => ({
+      past: [...previous.past.slice(-49), tokens],
+      future: [],
+    }));
+    setTokens(baseTokens);
+    clearVariantCache();
+    setResetNotice(true);
+    setSaveNotice("");
+  }
+
   async function switchTheme(nextSlug: string) {
     if (nextSlug === theme.slug || switching || conflict || unavailable) return;
     setSwitching(true);
@@ -190,6 +466,8 @@ export function TypesetWorkspace({
       setSwitching(false);
       return;
     }
+    // 未登录正文独立于主题：导航前落盘，下一张皮肤直接读同一篇。
+    if (!user) writeStorage(GUEST_ARTICLE_KEY, markdown);
     const url = new URL(window.location.href);
     url.pathname = `/typeset/${nextSlug}`;
     // 风格仅适用于当前主题；其余查询参数和文章随主题切换。
@@ -260,20 +538,32 @@ export function TypesetWorkspace({
 
   function requestSave() {
     if (!user) {
-      setSaveError("保存风格需要先登录");
+      // 先把未登录正文交给登录后的账号会话，避免登录刷新后回到示例文章。
+      if (!stageLoginHandoff()) {
+        setSaveError("浏览器无法暂存当前文章，请先复制正文再登录。");
+        return;
+      }
+      setLoginDialogOpen(true);
       return;
     }
     setSaveError("");
     setNameDialogOpen(true);
   }
 
+  /** 登录成功后整页回来：文章从交接记录恢复，保存弹窗自动续上。 */
+  function resumeAfterLogin() {
+    const url = new URL(window.location.href);
+    url.searchParams.set("save", "1");
+    window.location.assign(url.toString());
+  }
+
   return (
     // 桌面端整页占满视口、自身不滚动，滚动交给三栏各自处理；
-    // 小屏（< lg）退回整页自然滚动，否则三栏会被压进一行高度里坍塌。
-    <div className="typeset-shell flex flex-col lg:h-[calc(100dvh-65px)]">
-      {/* 顶栏：一条扁平的工具栏，不再占掉半屏 */}
-      <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-5 py-2.5">
-        <div className="flex min-w-0 items-center gap-3">
+    // 小屏（< lg）退回整页自然滚动，底部留出视图切换栏的高度。
+    <div className="typeset-shell flex flex-col pb-16 lg:h-[calc(100dvh-65px)] lg:pb-0">
+      {/* 顶栏：一条扁平的工具栏，复制与样式是主操作 */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-3 py-2 sm:px-5 sm:py-2.5">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Link
             href="/"
             className="inline-flex min-h-9 shrink-0 items-center gap-1.5 pr-1 text-xs text-ink-soft transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
@@ -308,7 +598,38 @@ export function TypesetWorkspace({
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+          {/* 1024–1279px：样式面板放不下第三栏，改成抽屉 */}
+          <button
+            type="button"
+            onClick={() => setStylesOpen((open) => !open)}
+            aria-expanded={stylesOpen}
+            aria-controls="typeset-token-panel"
+            className={`hidden h-9 shrink-0 items-center border px-3 text-xs transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent lg:inline-flex xl:hidden ${
+              stylesOpen
+                ? "border-rule bg-foreground text-background"
+                : "border-line text-ink-soft hover:border-rule hover:text-foreground"
+            }`}
+          >
+            样式
+          </button>
+
+          {/* xl 以上：第三栏可以收起/展开 */}
+          <button
+            type="button"
+            onClick={() => setTokensCollapsed((collapsed) => !collapsed)}
+            aria-label={tokensCollapsed ? "展开样式面板" : "收起样式面板"}
+            aria-expanded={!tokensCollapsed}
+            aria-controls="typeset-token-panel"
+            className={`hidden h-9 shrink-0 items-center border px-3 text-xs transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent xl:inline-flex ${
+              tokensCollapsed
+                ? "border-line text-ink-soft hover:border-rule hover:text-foreground"
+                : "border-rule bg-foreground text-background"
+            }`}
+          >
+            {tokensCollapsed ? "样式" : "收起样式"}
+          </button>
+
           {/* 换主题：内容跟着走，只换渲染皮肤 */}
           {themes.length > 1 ? (
             <select
@@ -336,8 +657,62 @@ export function TypesetWorkspace({
             />
           ) : null}
 
-          <div className="flex items-center gap-3 font-mono text-[11px] text-muted">
-            <span className="hidden sm:inline">{words} 字</span>
+          {/* 样式改动可撤销；正文的撤销仍在编辑区底部 */}
+          <div className="hidden shrink-0 items-stretch border border-line sm:flex">
+            <button
+              type="button"
+              onClick={undoStyles}
+              disabled={!history.past.length}
+              aria-label="撤销样式修改"
+              title="撤销样式修改"
+              className="h-9 w-9 text-base leading-none text-ink-soft transition hover:bg-card hover:text-foreground disabled:opacity-30"
+            >
+              ↶
+            </button>
+            <span className="w-px bg-line" />
+            <button
+              type="button"
+              onClick={redoStyles}
+              disabled={!history.future.length}
+              aria-label="重做样式修改"
+              title="重做样式修改"
+              className="h-9 w-9 text-base leading-none text-ink-soft transition hover:bg-card hover:text-foreground disabled:opacity-30"
+            >
+              ↷
+            </button>
+          </div>
+
+          {dirty ? (
+            <button
+              type="button"
+              onPointerDown={(event) => {
+                event.currentTarget.setPointerCapture(event.pointerId);
+                setCompareOriginal(true);
+              }}
+              onPointerUp={() => setCompareOriginal(false)}
+              onPointerCancel={() => setCompareOriginal(false)}
+              onLostPointerCapture={() => setCompareOriginal(false)}
+              onKeyDown={(event) => {
+                if (event.key === " " || event.key === "Enter") {
+                  event.preventDefault();
+                  setCompareOriginal(true);
+                }
+              }}
+              onKeyUp={() => setCompareOriginal(false)}
+              onBlur={() => setCompareOriginal(false)}
+              aria-pressed={compareOriginal}
+              title="按住对比主题原始样式"
+              className="hidden h-9 shrink-0 select-none items-center border border-line px-2 text-[11px] text-muted transition hover:border-rule hover:text-foreground lg:inline-flex"
+            >
+              {compareOriginal ? "原样中" : "按住看原样"}
+            </button>
+          ) : null}
+
+          {/* 复制是全局主操作，始终放在顶栏；移动端顶栏会自然换行 */}
+          <ClipboardButton html={html} compact />
+
+          <div className="flex items-center gap-2 font-mono text-[11px] text-muted sm:gap-3">
+            <span className="hidden md:inline">{words} 字</span>
             {user ? (
               <span className="flex items-center gap-2">
                 <span
@@ -357,21 +732,12 @@ export function TypesetWorkspace({
                   onClick={() => void persistDraft()}
                   disabled={unavailable || conflict || switching || saveState === "saving" || !dirtyMarkdown}
                   title="保存草稿（Ctrl/Cmd + S）"
-                  className="h-9 shrink-0 border border-line px-2.5 text-[11px] text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
+                  className="h-9 shrink-0 border border-line px-2.5 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
                 >
                   保存
                 </button>
               </span>
-            ) : (
-              <Link
-                href={loginHref}
-                onClick={loginWithDraft}
-                onAuxClick={loginWithDraft}
-                className="hidden text-muted underline underline-offset-4 transition hover:text-foreground sm:inline"
-              >
-                登录后可跨设备保存
-              </Link>
-            )}
+            ) : null}
           </div>
         </div>
       </div>
@@ -383,6 +749,7 @@ export function TypesetWorkspace({
        */}
       <div
         ref={gridRef}
+        data-styles-collapsed={tokensCollapsed ? "true" : "false"}
         className="typeset-grid grid min-h-0 flex-1 grid-cols-1 lg:grid-rows-[minmax(0,1fr)]"
         style={
           {
@@ -391,15 +758,13 @@ export function TypesetWorkspace({
           } as React.CSSProperties
         }
       >
-        {/* 编辑区：桌面端占满整栏高度，textarea 吃掉剩余空间 */}
-        <div className="flex min-h-0 min-w-0 flex-col">
-          <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2">
-            <span className="eyebrow">Markdown</span>
-            {restored ? (
-              <span className="text-[10px] text-muted">已恢复本地草稿</span>
-            ) : null}
-          </div>
-
+        {/* 编辑区：桌面端占满整栏高度，textarea 吃掉剩余空间；小屏一次只看一个视图 */}
+        <div
+          data-typeset-panel="editor"
+          className={`min-h-0 min-w-0 flex-col ${
+            mobileView === "editor" ? "flex" : "hidden"
+          } lg:flex`}
+        >
           {unavailable ? (
             <div role="status" className="border-b border-line bg-card px-4 py-2 text-xs text-ink-soft">
               <p>云端草稿不可用。本机正文仍可编辑，另存后可继续同步。</p>
@@ -427,11 +792,10 @@ export function TypesetWorkspace({
             onChange={(event) => changeMarkdown(event.target.value)}
             spellCheck={false}
             aria-label="Markdown 正文"
-            className="min-h-[340px] w-full flex-1 resize-none bg-card p-4 font-mono text-[13px] leading-6 outline-none transition focus:border-accent lg:min-h-0"
+            className="min-h-[340px] w-full flex-1 resize-none bg-card p-4 font-mono text-[13px] leading-6 outline-none transition focus:border-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent lg:min-h-0"
           />
 
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-4 py-2.5">
-            <ClipboardButton html={html} />
             <button
               type="button"
               disabled={!ready || switching || conflict}
@@ -458,6 +822,11 @@ export function TypesetWorkspace({
               >
                 撤销
               </button>
+            ) : null}
+            {restored ? (
+              <span className="ml-auto text-[11px] text-muted">
+                已恢复本地草稿
+              </span>
             ) : null}
           </div>
 
@@ -498,6 +867,7 @@ export function TypesetWorkspace({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
+          onLostPointerCapture={onPointerUp}
           onDoubleClick={reset}
           className="typeset-divider hidden cursor-col-resize touch-none items-center justify-center bg-line transition hover:bg-accent lg:flex"
         >
@@ -505,17 +875,26 @@ export function TypesetWorkspace({
         </div>
 
         {/* 预览：独立滚动，改值后往上翻也能看到 */}
-        <div className="flex min-h-0 flex-col border-t border-line lg:border-t-0">
-          <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2">
-            <span className="eyebrow">实样预览</span>
-            <span className="eyebrow">{dirty ? "已微调" : "原始"}</span>
-          </div>
+        <div
+          data-typeset-panel="preview"
+          className={`min-h-0 flex-col border-t border-line lg:flex lg:border-t-0 ${
+            mobileView === "preview" ? "flex" : "hidden"
+          }`}
+        >
           <div className="min-h-0 flex-1 overflow-y-auto bg-[#e8e3d7] p-4">
+            {rendered.error ? (
+              <p
+                role="alert"
+                className="mx-auto mb-3 w-full max-w-[390px] border border-[#dcc3a0] bg-[#faf1e3] px-3 py-2 text-xs leading-5 text-[#8a6423]"
+              >
+                {rendered.error}
+              </p>
+            ) : null}
             {html ? (
               <ThemePreview html={html} />
             ) : (
               <div className="mx-auto flex h-full min-h-[360px] w-full max-w-[390px] items-center justify-center bg-white text-xs text-muted">
-                {rendered.error ? "渲染失败" : "渲染中…"}
+                {rendered.error ? "上一次有效预览为空" : "渲染中…"}
               </div>
             )}
           </div>
@@ -526,46 +905,84 @@ export function TypesetWorkspace({
           role="separator"
           aria-orientation="vertical"
           aria-label="调整微调栏宽度"
+          data-typeset-divider="tokens"
           onPointerDown={onPointerDown("tokens")}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
+          onLostPointerCapture={onPointerUp}
           onDoubleClick={reset}
           className="typeset-divider hidden cursor-col-resize touch-none items-center justify-center bg-line transition hover:bg-accent xl:flex"
         >
           <span className="h-8 w-px bg-line-strong" />
         </div>
 
-        {/* 微调面板：整栏独立滚动，不再被 560px 截断 */}
-        <div className="flex min-h-0 min-w-0 flex-col border-t border-line lg:border-t-0">
+        {/* 微调面板：xl 常驻第三栏；1024–1279px 是右侧抽屉；小屏是独立视图 */}
+        <div
+          id="typeset-token-panel"
+          data-typeset-panel="tokens"
+          data-open={stylesOpen ? "true" : "false"}
+          className={`typeset-token-panel min-h-0 min-w-0 flex-col border-t border-line lg:border-t-0 xl:flex ${
+            mobileView === "tokens" ? "flex" : "hidden"
+          }`}
+        >
+          {/* 只有 1024–1279px 的抽屉需要一个关闭入口；xl 用顶栏收起，小屏用底部切换 */}
+          <div className="hidden shrink-0 items-center justify-between border-b border-line px-4 py-2 lg:flex xl:hidden">
+            <span className="eyebrow">样式设置</span>
+            <button
+              type="button"
+              onClick={() => setStylesOpen(false)}
+              aria-label="关闭样式抽屉"
+              className="min-h-8 px-1 text-xs text-muted transition hover:text-foreground"
+            >
+              收起
+            </button>
+          </div>
+
           <div className="min-h-0 flex-1 overflow-y-auto">
             <TokenEditor
               tokens={tokens}
-              onChange={setTokens}
-              onReset={() => setTokens(baseTokens)}
-              dirty={dirty}
+              onChange={updateTokens}
+              changedGroups={changedGroups}
             />
           </div>
 
           <div className="shrink-0 border-t border-line px-3 py-2">
-            {user ? (
+            {resetNotice ? (
+              <div
+                role="status"
+                className="mb-2 flex items-center justify-between gap-2 border border-[#bcded0] bg-[#eef6f1] px-3 py-2 text-xs text-[#23624f]"
+              >
+                <span>已恢复原样</span>
+                <button
+                  type="button"
+                  onClick={undoStyles}
+                  className="min-h-8 underline underline-offset-4"
+                >
+                  撤销
+                </button>
+              </div>
+            ) : null}
+            <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted">
+              <span>{dirty ? "已微调" : "原始样式"}</span>
               <button
                 type="button"
-                onClick={requestSave}
-                disabled={saving}
-                className="h-10 w-full border border-rule bg-foreground text-sm font-medium text-background transition hover:bg-accent-strong disabled:opacity-60"
+                onClick={resetStyles}
+                disabled={!dirty}
+                className="min-h-8 px-1 underline-offset-4 transition hover:text-foreground hover:underline disabled:opacity-40"
               >
-                {activeVariant ? "保存到我的风格" : "存成我的风格"}
+                恢复原样
               </button>
-            ) : (
-              <Link
-                href={`/login?next=/typeset/${theme.slug}`}
-                className="flex h-10 w-full items-center justify-center border border-rule bg-foreground text-sm font-medium text-background transition hover:bg-accent-strong"
-              >
-                登录后保存风格
-              </Link>
-            )}
-            <p className="mt-1.5 text-[10px] leading-4 text-muted">
+            </div>
+            <button
+              type="button"
+              onClick={requestSave}
+              disabled={saving}
+              className="h-10 w-full border border-rule bg-foreground text-sm font-medium text-background transition hover:bg-accent-strong disabled:opacity-60"
+            >
+              {activeVariant ? "保存到我的风格" : "存成我的风格"}
+            </button>
+            <p className="mt-1.5 text-[11px] leading-4 text-muted">
               {user ? "保存后可继续编辑或投稿到画廊" : "未登录：结果暂存在这台设备"}
             </p>
           </div>
@@ -574,7 +991,7 @@ export function TypesetWorkspace({
           {!nameDialogOpen && saveError ? (
             <p
               role="alert"
-              className="mt-3 border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+              className="mx-3 mb-2 border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
             >
               {saveError}
             </p>
@@ -582,13 +999,31 @@ export function TypesetWorkspace({
           {saveNotice ? (
             <p
               role="status"
-              className="mt-3 border border-[#bcded0] bg-[#eef6f1] px-3 py-2 text-xs text-[#23624f]"
+              className="mx-3 mb-2 border border-[#bcded0] bg-[#eef6f1] px-3 py-2 text-xs text-[#23624f]"
             >
               {saveNotice}
             </p>
           ) : null}
         </div>
       </div>
+
+      {stylesOpen ? (
+        <button
+          type="button"
+          aria-label="关闭样式面板"
+          onClick={() => setStylesOpen(false)}
+          className="typeset-drawer-backdrop"
+        />
+      ) : null}
+
+      {loginDialogOpen ? (
+        <LoginDialog
+          onClose={() => setLoginDialogOpen(false)}
+          onSuccess={resumeAfterLogin}
+          title="登录后保存风格"
+          description="登录后可以把当前微调结果存成自己的风格，随时继续编辑或投稿。"
+        />
+      ) : null}
 
       {nameDialogOpen ? (
         <div
@@ -597,7 +1032,10 @@ export function TypesetWorkspace({
           aria-label="保存风格"
           className="fixed inset-0 z-50 grid place-items-center bg-foreground/40 p-5"
         >
-          <div className="w-full max-w-sm border border-rule bg-card p-6 shadow-lift">
+          <div
+            ref={nameDialogRef}
+            className="w-full max-w-sm border border-rule bg-card p-6 shadow-lift"
+          >
             <p className="eyebrow">保存风格</p>
             <h2 className="display mt-2 text-xl font-bold">给它起个名字</h2>
             <input
@@ -605,7 +1043,9 @@ export function TypesetWorkspace({
               value={variantName}
               onChange={(event) => setVariantName(event.target.value)}
               maxLength={60}
-              className="mt-4 h-10 w-full border border-line bg-background px-3 text-sm outline-none focus:border-accent"
+              data-autofocus
+              aria-label="风格名称"
+              className="mt-4 h-10 w-full border border-line bg-background px-3 text-sm outline-none focus:border-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
             />
 
             {/* 错误必须在弹窗内部可见——渲染在遮罩外面会被完全盖住 */}
@@ -655,6 +1095,35 @@ export function TypesetWorkspace({
           </div>
         </div>
       ) : null}
+
+      {/* 小屏三视图：切换时各面板保持挂载，滚动位置不会丢 */}
+      <nav
+        aria-label="排版视图"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-rule bg-background/95 backdrop-blur-sm lg:hidden"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      >
+        {(
+          [
+            ["editor", "正文"],
+            ["preview", "预览"],
+            ["tokens", "样式"],
+          ] as const
+        ).map(([view, label]) => (
+          <button
+            key={view}
+            type="button"
+            onClick={() => setMobileView(view)}
+            aria-pressed={mobileView === view}
+            className={`min-h-12 border-t-2 text-xs font-medium transition ${
+              mobileView === view
+                ? "border-accent text-foreground"
+                : "border-transparent text-ink-soft hover:text-foreground"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }

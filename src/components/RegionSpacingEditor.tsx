@@ -39,12 +39,12 @@ export function RegionSpacingEditor({
   return (
     <div className="grid grid-cols-2 gap-3">
       <label className="col-span-2 block">
-        <span className="mb-1 block text-[11px] text-ink-soft">区域</span>
+        <span className="mb-1 block text-xs text-ink-soft">区域</span>
         <select
           aria-label="间距区域"
           value={region}
           onChange={(event) => setRegion(event.target.value as SpacingRegion)}
-          className="h-10 w-full border border-line bg-background px-2 text-[11px] outline-none focus-visible:border-accent focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="h-10 w-full border border-line bg-background px-2 text-sm outline-none focus-visible:border-accent focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           {SPACING_REGIONS.map((item) => (
             <option key={item.id} value={item.id}>
@@ -75,7 +75,7 @@ export function RegionSpacingEditor({
           onChange(updateRegionSpacing(tokens, region, "bottom", value))
         }
       />
-      <p className="col-span-2 text-[10px] leading-4 text-muted">
+      <p className="col-span-2 text-[11px] leading-4 text-muted">
         {region === "page"
           ? "调整文章顶部和底部的内留白，不改变左右留白。"
           : region === "paragraph"

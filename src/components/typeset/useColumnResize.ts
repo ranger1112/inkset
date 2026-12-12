@@ -112,9 +112,15 @@ export function useColumnResize(containerRef: React.RefObject<HTMLDivElement | n
 
   const onPointerDown = useCallback(
     (which: "preview" | "tokens") => (event: React.PointerEvent) => {
+      // 只接管左键；右键菜单不会稳定触发 pointerup，会把样式留在 body 上。
+      if (event.button !== 0) return;
       event.preventDefault();
       const target = event.currentTarget as HTMLElement;
-      target.setPointerCapture(event.pointerId);
+      try {
+        target.setPointerCapture(event.pointerId);
+      } catch {
+        // 指针捕获失败时仍可拖拽，收尾监听会兜底。
+      }
       dragRef.current = {
         which,
         startX: event.clientX,
@@ -161,11 +167,13 @@ export function useColumnResize(containerRef: React.RefObject<HTMLDivElement | n
 
   const endDrag = useCallback(
     (event: React.PointerEvent) => {
+      if (!dragRef.current) return;
       const target = event.currentTarget as HTMLElement;
+      // 先清状态：releasePointerCapture 会同步触发 lostpointercapture。
+      dragRef.current = null;
       if (target.hasPointerCapture(event.pointerId)) {
         target.releasePointerCapture(event.pointerId);
       }
-      dragRef.current = null;
       releaseDragStyles();
       setWidths((prev) => {
         persist(prev);
@@ -192,11 +200,14 @@ export function useColumnResize(containerRef: React.RefObject<HTMLDivElement | n
     window.addEventListener("pointerup", release);
     window.addEventListener("pointercancel", release);
     window.addEventListener("blur", release);
+    // 指针捕获被浏览器收回时不会再有 pointerup，也要还原光标。
+    window.addEventListener("lostpointercapture", release);
 
     return () => {
       window.removeEventListener("pointerup", release);
       window.removeEventListener("pointercancel", release);
       window.removeEventListener("blur", release);
+      window.removeEventListener("lostpointercapture", release);
       // 组件卸载时也要还原，否则切走页面后光标样式会留在 body 上
       releaseDragStyles();
     };
