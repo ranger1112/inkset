@@ -11,6 +11,11 @@ const labels = {
   error: "复制失败，点此重试",
 };
 
+function conversionDetail(conversion: string): string {
+  if (!conversion) return "";
+  return `公众号不支持列表和表格结构，复制时已转换：${conversion}。正文内容不变。`;
+}
+
 export function ClipboardButton({
   html,
   disabled = false,
@@ -35,10 +40,12 @@ export function ClipboardButton({
     if (!ok) {
       setState("error");
     } else {
-      // 公众号不支持的结构会在复制时被转换，明确告诉用户改了哪些。
+      // 按本次实际输出统计转换数量，摘要和真实剪贴板结果保持一致。
+      const lists = (html.match(/<(?:ul|ol)\b/gi) ?? []).length;
+      const tables = (html.match(/<table\b/gi) ?? []).length;
       const notes: string[] = [];
-      if (/<(?:ul|ol)\b/i.test(html)) notes.push("列表转段落");
-      if (/<table\b/i.test(html)) notes.push("表格内联");
+      if (lists) notes.push(`${lists} 个列表已转为段落`);
+      if (tables) notes.push(`${tables} 个表格已应用内联样式`);
       setConversion(notes.join("，"));
       setState(notes.length ? "converted" : "done");
     }
@@ -57,6 +64,10 @@ export function ClipboardButton({
       type="button"
       onClick={copy}
       disabled={disabled || !html}
+      title={
+        conversionDetail(conversion) ||
+        "复制带样式正文，可直接粘贴到公众号编辑器"
+      }
       className={`inline-flex shrink-0 items-center justify-center gap-1.5 border font-medium transition disabled:opacity-50 ${
         compact ? "h-9 px-3 text-xs" : "h-11 px-5 text-sm"
       } ${
