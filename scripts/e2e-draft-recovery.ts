@@ -13,16 +13,22 @@ const editor = 'textarea[aria-label="Markdown 正文"]';
 const prisma = new PrismaClient();
 
 async function expectText(page: Page, text: string) {
-  try {
-    await page.waitForFunction(
-      (selector, value) => document.querySelector<HTMLTextAreaElement>(selector)?.value === value,
-      { timeout: 8000 }, editor, text,
+  // reload 后后台标签页的执行上下文切换偶尔会让 waitForFunction 错过更新；
+  // 直接轮询当前 document，比挂在旧上下文上更稳。
+  const deadline = Date.now() + 10000;
+  let actual: string | null = null;
+  while (Date.now() < deadline) {
+    actual = await page.evaluate(
+      selector => document.querySelector<HTMLTextAreaElement>(selector)?.value ?? null,
+      editor,
     );
-  } catch (error) {
-    // 只报告本测试生成的短文本，便于区分串稿、空稿和回到示例。
-    const actual = await page.evaluate(selector => document.querySelector<HTMLTextAreaElement>(selector)?.value.slice(0, 35), editor);
-    throw new Error(`正文不一致，预期 ${JSON.stringify(text.slice(0, 35))}，读到 ${JSON.stringify(actual)}`, { cause: error });
+    if (actual === text) return;
+    await new Promise(resolve => setTimeout(resolve, 100));
   }
+  // 只报告本测试生成的短文本，便于区分串稿、空稿和回到示例。
+  throw new Error(
+    `正文不一致，预期 ${JSON.stringify(text.slice(0, 35))}，读到 ${JSON.stringify(actual?.slice(0, 35))}`,
+  );
 }
 
 async function shortcut(page: Page, key: "a" | "s") {

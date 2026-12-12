@@ -129,6 +129,21 @@ jobs:
         env:
           E2E_BASE_URL: http://127.0.0.1:3000
 
+      - name: End-to-end tests (typeset layout)
+        run: npx tsx scripts/e2e-typeset-layout.ts
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+
+      - name: End-to-end tests (theme continuity)
+        run: npx tsx scripts/e2e-theme-continuity.ts
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+
+      - name: End-to-end tests (login handoff)
+        run: npx tsx scripts/e2e-login-handoff.ts
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+
       - name: End-to-end tests (WeChat clipboard)
         run: npx tsx scripts/e2e-wechat-copy.ts
         env:
