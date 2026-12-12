@@ -49,7 +49,7 @@ export default function ErrorPage({
         <button
           type="button"
           onClick={() => retry()}
-          className="inline-flex h-11 items-center border border-rule bg-accent px-5 text-sm font-medium text-background transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="inline-flex h-11 items-center border border-rule bg-accent-strong px-5 text-sm font-medium text-background transition hover:bg-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           重试
         </button>
