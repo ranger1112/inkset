@@ -356,17 +356,23 @@ async function main() {
     console.log("PASS 游客可恢复空白草稿并撤销替换");
 
     await clickButton(guestPage, "清空");
-    await guestPage.locator('a::-p-text(登录后可跨设备保存)').click();
-    await guestPage.locator('input[type="email"]').fill(email);
-    await guestPage.locator('input[type="password"]').fill(password);
-    await guestPage.click('button[type="submit"]');
+    // 现在登录只在需要保存时弹出：800px 视口先切到样式视图，再点保存入口。
+    await guestPage.locator("nav[aria-label='排版视图'] button::-p-text(样式)").click();
+    await clickButton(guestPage, "存成我的风格");
+    await guestPage.waitForSelector("[role='dialog'][aria-label='登录']");
+    await guestPage.locator("[role='dialog'][aria-label='登录'] input[type='email']").fill(email);
+    await guestPage.locator("[role='dialog'][aria-label='登录'] input[type='password']").fill(password);
+    await guestPage.locator("[role='dialog'][aria-label='登录'] button[type='submit']").click();
     await guestPage.waitForFunction(() => location.pathname.startsWith("/typeset/"));
+    // 登录后保存动作自动续上；本用例只验证正文交接，先关掉命名弹窗。
+    await guestPage.waitForSelector("[role='dialog'][aria-label='保存风格']");
+    await guestPage.locator("[role='dialog'][aria-label='保存风格'] button::-p-text(取消)").click();
     await expectText(guestPage, "");
     await clickButton(guestPage, "撤销");
     await expectText(guestPage, "游客刚写下的原稿");
     await guestPage.waitForFunction(() => document.body.innerText.includes("已保存"));
     assert.equal(await prisma.articleDraft.count({ where: { userId: owner.id, markdown: "游客刚写下的原稿" } }), 1);
-    console.log("PASS 从编辑器主动登录后可继续游客原稿，空正文和撤销点都保留");
+    console.log("PASS 游客从保存入口登录后可继续原稿，空正文和撤销点都保留");
 
     await checkUncreatedTabs(ctx, owner.id);
     await checkDeletedDraft(ctx, owner.id);
