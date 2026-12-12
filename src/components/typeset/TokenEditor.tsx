@@ -1,9 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { LengthInput } from "@/components/LengthInput";
 import { RegionSpacingEditor } from "@/components/RegionSpacingEditor";
 import { applyBodyStyle, resolveBodyStyle } from "@/lib/body-style";
+import {
+  getRecentColorsServerSnapshot,
+  getRecentColorsSnapshot,
+  parseRecentColors,
+  rememberColor,
+  subscribeRecentColors,
+} from "@/lib/recent-colors";
 import { isThemeColor, type ThemeTokens } from "@/lib/theme-schema";
 
 /**
@@ -46,7 +53,9 @@ export type TokenGroup =
 type Props = {
   tokens: ThemeTokens;
   onChange: (next: ThemeTokens) => void;
-  /** 每组的已修改状态：用来点小圆点。 */
+  /** 把某一组恢复到当前风格基准值。 */
+  onResetGroup?: (group: TokenGroup) => void;
+  /** 每组的已修改状态：用来显示重置入口。 */
   changedGroups?: Partial<Record<TokenGroup, boolean>>;
 };
 
@@ -64,6 +73,12 @@ function ColorInput({
   // 草稿允许暂时不合法，只有通过协议校验才回传；预览不会因为打错一个字消失。
   const [draft, setDraft] = useState(value ?? "");
   const [synced, setSynced] = useState(value);
+  const recentRaw = useSyncExternalStore(
+    subscribeRecentColors,
+    getRecentColorsSnapshot,
+    getRecentColorsServerSnapshot,
+  );
+  const recents = parseRecentColors(recentRaw);
   if (value !== synced) {
     setSynced(value);
     setDraft(value ?? "");
@@ -74,7 +89,7 @@ function ColorInput({
   const swatch = /^#[0-9a-fA-F]{6}$/.test(value ?? "") ? value! : "#ffffff";
 
   return (
-    <label className="block">
+    <div className="block">
       <span className="mb-1 flex items-baseline justify-between gap-2">
         <span className="text-xs text-ink-soft">{label}</span>
         {hint ? <span className="text-[11px] text-muted">{hint}</span> : null}
@@ -87,7 +102,10 @@ function ColorInput({
         <input
           type="color"
           value={swatch}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            onChange(event.target.value);
+            rememberColor(event.target.value);
+          }}
           aria-label={`${label}颜色`}
           className="h-10 w-10 shrink-0 cursor-pointer border-0 bg-transparent p-1"
         />
@@ -102,7 +120,8 @@ function ColorInput({
             if (isThemeColor(next)) onChange(next);
           }}
           onBlur={() => {
-            if (!isThemeColor(draft)) setDraft(value ?? "");
+            if (isThemeColor(draft)) rememberColor(draft);
+            else setDraft(value ?? "");
           }}
           className="h-10 min-w-0 flex-1 border-l border-line bg-transparent px-2 font-mono text-xs outline-none focus:border-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
         />
@@ -112,7 +131,26 @@ function ColorInput({
           颜色格式不合法，预览保留上一次有效值
         </span>
       ) : null}
-    </label>
+      {recents.length ? (
+        <span className="mt-1.5 flex flex-wrap gap-1.5">
+          {recents.map((color) => (
+            <button
+              key={color}
+              type="button"
+              aria-label={`使用最近颜色 ${color}`}
+              title={color}
+              onClick={() => {
+                setDraft(color);
+                onChange(color);
+                rememberColor(color);
+              }}
+              className="h-5 w-5 border border-line transition hover:border-rule"
+              style={{ background: color }}
+            />
+          ))}
+        </span>
+      ) : null}
+    </div>
   );
 }
 
@@ -121,11 +159,13 @@ function Group({
   children,
   defaultOpen = true,
   modified = false,
+  onReset,
 }: {
   title: string;
   children: React.ReactNode;
   defaultOpen?: boolean;
   modified?: boolean;
+  onReset?: () => void;
 }) {
   return (
     <details
@@ -135,7 +175,7 @@ function Group({
       <summary className="flex cursor-pointer list-none items-center justify-between py-2.5 text-[13px] font-medium text-ink-soft [&::-webkit-details-marker]:hidden">
         <span className="flex items-center gap-2">
           {title}
-          {modified ? (
+          {modified && !onReset ? (
             <span
               aria-label="已修改"
               title="已修改"
@@ -143,8 +183,25 @@ function Group({
             />
           ) : null}
         </span>
-        <span aria-hidden className="text-[10px] text-muted">
-          ▾
+        <span className="flex items-center gap-1">
+          {modified && onReset ? (
+            <button
+              type="button"
+              aria-label={`重置${title}`}
+              title={`重置${title}`}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onReset();
+              }}
+              className="grid h-6 w-6 place-items-center text-sm text-accent transition hover:text-accent-strong"
+            >
+              ↺
+            </button>
+          ) : null}
+          <span aria-hidden className="text-[10px] text-muted">
+            ▾
+          </span>
         </span>
       </summary>
       <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-3 pb-3">
@@ -157,6 +214,7 @@ function Group({
 export function TokenEditor({
   tokens,
   onChange,
+  onResetGroup,
   changedGroups,
 }: Props) {
   function patch(fn: (draft: ThemeTokens) => void) {
@@ -177,7 +235,11 @@ export function TokenEditor({
   return (
     <div className="bg-card">
       <div className="px-4">
-        <Group title="正文" modified={changedGroups?.body}>
+        <Group
+          title="正文"
+          modified={changedGroups?.body}
+          onReset={onResetGroup ? () => onResetGroup("body") : undefined}
+        >
           <label className="col-span-2 block">
             <span className="mb-1 block text-xs text-ink-soft">字体</span>
             <select
@@ -248,7 +310,11 @@ export function TokenEditor({
           />
         </Group>
 
-        <Group title="标题" modified={changedGroups?.headings}>
+        <Group
+          title="标题"
+          modified={changedGroups?.headings}
+          onReset={onResetGroup ? () => onResetGroup("headings") : undefined}
+        >
           <LengthInput
             syncKey={tokens}
             label="一级标题字号"
@@ -321,7 +387,11 @@ export function TokenEditor({
           />
         </Group>
 
-        <Group title="区域间距" modified={changedGroups?.spacing}>
+        <Group
+          title="区域间距"
+          modified={changedGroups?.spacing}
+          onReset={onResetGroup ? () => onResetGroup("spacing") : undefined}
+        >
           <div className="col-span-2">
             <RegionSpacingEditor tokens={tokens} onChange={onChange} />
           </div>
@@ -331,6 +401,7 @@ export function TokenEditor({
           title="链接"
           defaultOpen={false}
           modified={changedGroups?.link}
+          onReset={onResetGroup ? () => onResetGroup("link") : undefined}
         >
           <ColorInput
             label="链接颜色"
@@ -347,6 +418,7 @@ export function TokenEditor({
           title="引用"
           defaultOpen={false}
           modified={changedGroups?.blockquote}
+          onReset={onResetGroup ? () => onResetGroup("blockquote") : undefined}
         >
           <ColorInput
             label="文字颜色"
@@ -381,6 +453,7 @@ export function TokenEditor({
           title="行内代码"
           defaultOpen={false}
           modified={changedGroups?.inlineCode}
+          onReset={onResetGroup ? () => onResetGroup("inlineCode") : undefined}
         >
           <ColorInput
             label="背景"
@@ -406,6 +479,7 @@ export function TokenEditor({
           title="代码块"
           defaultOpen={false}
           modified={changedGroups?.codeBlock}
+          onReset={onResetGroup ? () => onResetGroup("codeBlock") : undefined}
         >
           <ColorInput
             label="背景"

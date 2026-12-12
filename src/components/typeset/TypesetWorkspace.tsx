@@ -9,7 +9,7 @@ import { LoginDialog } from "@/components/auth/LoginDialog";
 import { SiteNav } from "@/components/SiteNav";
 import { ThemeFavoriteButton } from "@/components/ThemeFavoriteButton";
 import { ThemePreview } from "@/components/ThemePreview";
-import { TokenEditor } from "@/components/typeset/TokenEditor";
+import { TokenEditor, type TokenGroup } from "@/components/typeset/TokenEditor";
 import { useColumnResize } from "@/components/typeset/useColumnResize";
 import {
   GUEST_ARTICLE_KEY,
@@ -78,6 +78,10 @@ function formatClock(date: Date): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(
     date.getMinutes(),
   ).padStart(2, "0")}`;
+}
+
+function cloneTokens(value: ThemeTokens): ThemeTokens {
+  return JSON.parse(JSON.stringify(value)) as ThemeTokens;
 }
 
 /** 只取「正文」分组真正控制的字段，段间距变化不点亮这一组。 */
@@ -445,6 +449,65 @@ export function TypesetWorkspace({
   function clearVariantCache() {
     writeStorage(variantStorageKey(theme.slug), null);
     writeStorage(STORAGE_VARIANT, null);
+  }
+
+  /** 只把某一组属性恢复到当前风格的基准值，其它组保持不动。 */
+  function resetGroup(group: TokenGroup) {
+    const next = cloneTokens(tokens);
+    switch (group) {
+      case "body":
+        next.page.fontFamily = baseTokens.page.fontFamily;
+        next.page.fontSize = baseTokens.page.fontSize;
+        next.page.lineHeight = baseTokens.page.lineHeight;
+        next.page.color = baseTokens.page.color;
+        next.page.background = baseTokens.page.background;
+        next.paragraph.fontSize = baseTokens.paragraph.fontSize;
+        next.paragraph.lineHeight = baseTokens.paragraph.lineHeight;
+        next.paragraph.color = baseTokens.paragraph.color;
+        break;
+      case "headings":
+        for (const key of ["h1", "h2", "h3"] as const) {
+          next.headings[key].fontSize = baseTokens.headings[key].fontSize;
+          next.headings[key].color = baseTokens.headings[key].color;
+        }
+        next.headings.h2.fontWeight = baseTokens.headings.h2.fontWeight;
+        next.headings.h2.lineHeight = baseTokens.headings.h2.lineHeight;
+        break;
+      case "spacing":
+        next.page.padding = baseTokens.page.padding;
+        next.paragraph.margin = baseTokens.paragraph.margin;
+        for (const key of ["h1", "h2", "h3", "h4", "h5", "h6"] as const) {
+          next.headings[key].margin = baseTokens.headings[key].margin;
+        }
+        next.blockquote.margin = baseTokens.blockquote.margin;
+        next.codeBlock.margin = baseTokens.codeBlock.margin;
+        next.table.margin = baseTokens.table.margin;
+        next.hr.margin = baseTokens.hr.margin;
+        next.image.margin = baseTokens.image.margin;
+        next.list.margin = baseTokens.list.margin;
+        next.listItem.margin = baseTokens.listItem.margin;
+        break;
+      case "link":
+        next.link = { ...baseTokens.link };
+        break;
+      case "blockquote":
+        next.blockquote.color = baseTokens.blockquote.color;
+        next.blockquote.background = baseTokens.blockquote.background;
+        next.blockquote.borderLeft = baseTokens.blockquote.borderLeft;
+        break;
+      case "inlineCode":
+        next.inlineCode.background = baseTokens.inlineCode.background;
+        next.inlineCode.color = baseTokens.inlineCode.color;
+        break;
+      case "codeBlock":
+        next.codeBlock.background = baseTokens.codeBlock.background;
+        next.codeBlock.color = baseTokens.codeBlock.color;
+        next.codeBlock.borderRadius = baseTokens.codeBlock.borderRadius;
+        next.codeBlock.frame = baseTokens.codeBlock.frame;
+        next.codeBlock.highlight = baseTokens.codeBlock.highlight;
+        break;
+    }
+    updateTokens(next);
   }
 
   function resetStyles() {
@@ -896,22 +959,30 @@ export function TypesetWorkspace({
             mobileView === "preview" ? "flex" : "hidden"
           }`}
         >
-          <div className="min-h-0 flex-1 overflow-y-auto bg-[#e8e3d7] p-4">
-            {rendered.error ? (
-              <p
-                role="alert"
-                className="mx-auto mb-3 w-full max-w-[390px] border border-[#dcc3a0] bg-[#faf1e3] px-3 py-2 text-xs leading-5 text-[#8a6423]"
-              >
-                {rendered.error}
-              </p>
-            ) : null}
-            {html ? (
-              <ThemePreview html={html} />
-            ) : (
-              <div className="mx-auto flex h-full min-h-[360px] w-full max-w-[390px] items-center justify-center bg-white text-xs text-muted">
-                {rendered.error ? "上一次有效预览为空" : "渲染中…"}
-              </div>
-            )}
+          <div className="relative min-h-0 flex-1">
+            <span
+              aria-label="预览纸面宽度 390px"
+              className="pointer-events-none absolute right-3 top-2 z-10 border border-line bg-background/85 px-1.5 py-0.5 font-mono text-[10px] text-muted"
+            >
+              390px
+            </span>
+            <div className="h-full overflow-y-auto bg-[#e8e3d7] p-4">
+              {rendered.error ? (
+                <p
+                  role="alert"
+                  className="mx-auto mb-3 w-full max-w-[390px] border border-[#dcc3a0] bg-[#faf1e3] px-3 py-2 text-xs leading-5 text-[#8a6423]"
+                >
+                  {rendered.error}
+                </p>
+              ) : null}
+              {html ? (
+                <ThemePreview html={html} />
+              ) : (
+                <div className="mx-auto flex h-full min-h-[360px] w-full max-w-[390px] items-center justify-center bg-white text-xs text-muted">
+                  {rendered.error ? "上一次有效预览为空" : "渲染中…"}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -958,6 +1029,7 @@ export function TypesetWorkspace({
             <TokenEditor
               tokens={tokens}
               onChange={updateTokens}
+              onResetGroup={resetGroup}
               changedGroups={changedGroups}
             />
           </div>

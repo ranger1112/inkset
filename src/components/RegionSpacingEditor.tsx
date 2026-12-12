@@ -35,6 +35,11 @@ export function RegionSpacingEditor({
       : region === "paragraph"
         ? "正文段后留白"
         : `${selected.label}下间距`;
+  // 只做相对示意：数值是 px/em/% 都按数值大小画条，旁边仍显示原始单位。
+  const barHeight = (value: string) => {
+    const numeric = Number.parseFloat(value);
+    return Number.isFinite(numeric) ? `${Math.min(40, Math.max(0, numeric))}px` : "0px";
+  };
 
   return (
     <div className="grid grid-cols-2 gap-3">
@@ -75,6 +80,21 @@ export function RegionSpacingEditor({
           onChange(updateRegionSpacing(tokens, region, "bottom", value))
         }
       />
+      <div
+        aria-label="间距示意"
+        className="col-span-2 border border-line bg-background px-3 py-2"
+      >
+        <div className="mx-auto w-full max-w-[180px]" aria-hidden>
+          <div className="bg-accent/20" style={{ height: barHeight(spacing.top) }} />
+          <div className="border border-line bg-card px-2 py-1 text-center text-[10px] text-muted">
+            内容
+          </div>
+          <div className="bg-accent/20" style={{ height: barHeight(spacing.bottom) }} />
+        </div>
+        <p className="mt-1 text-center font-mono text-[10px] text-muted">
+          上 {spacing.top} · 下 {spacing.bottom}
+        </p>
+      </div>
       <p className="col-span-2 text-[11px] leading-4 text-muted">
         {region === "page"
           ? "调整文章顶部和底部的内留白，不改变左右留白。"
