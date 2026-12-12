@@ -112,17 +112,23 @@ export default async function Home({
               选一个喜欢的主题，粘贴文章，一键复制到公众号。官方与社区主题都支持实时预览，不用懂 CSS。
             </p>
 
-            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-              <Link
-                href="/import"
-                className="inline-flex h-10 items-center gap-2 border border-rule bg-accent px-4 text-xs font-medium text-background transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:text-sm"
+            <div className="mt-4 flex flex-wrap items-center gap-2 sm:gap-x-4">
+              <a
+                href="#themes"
+                className="inline-flex h-10 items-center gap-2 border border-rule bg-accent-strong px-4 text-xs font-medium text-background transition hover:bg-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:text-sm"
               >
-                从我的文章提取风格
+                浏览主题
                 <span aria-hidden className="font-mono text-xs opacity-80">
                   →
                 </span>
+              </a>
+              <Link
+                href="/import"
+                className="inline-flex h-10 items-center gap-2 border border-line px-4 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:text-sm"
+              >
+                从我的文章提取风格
               </Link>
-              <span className="hidden text-xs leading-5 text-muted sm:inline">
+              <span className="hidden text-xs leading-5 text-muted md:inline">
                 粘贴公众号链接，自动识别字体、配色与间距
               </span>
             </div>
@@ -165,7 +171,7 @@ npm run db:seed`}
       ) : null}
 
       {/* 搜索、标签、排序共用一张筛选卡，不再分成三块横向区域 */}
-      <div className="mt-5 border border-rule bg-card">
+      <div id="themes" className="mt-5 scroll-mt-20 border border-rule bg-card">
         <form action="/" role="search" className="flex items-center">
           <label htmlFor="theme-search" className="sr-only">
             搜索主题
@@ -193,7 +199,7 @@ npm run db:seed`}
           </button>
         </form>
 
-        <div className="border-t border-line px-3 py-2">
+        <div className="relative border-t border-line px-3 py-2">
           {/*
            * 手机端标签横向滚动，避免标签多时把主题卡推到第二屏。
            * 36px 高是有意取舍：标签数量多，44px 触控标准会横滚很久。
@@ -226,6 +232,12 @@ npm run db:seed`}
               </Link>
             ))}
           </div>
+          <span
+            data-tag-fade
+            aria-hidden
+            className="pointer-events-none absolute inset-y-2 right-0 w-10 lg:hidden"
+            style={{ background: "linear-gradient(to left, var(--card), transparent)" }}
+          />
         </div>
 
         <div className="flex flex-col gap-2 border-t border-line px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
