@@ -19,6 +19,7 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = safeNextPath(searchParams.get("next"), "/");
+  const nextQuery = next !== "/" ? `?next=${encodeURIComponent(next)}` : "";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -38,7 +39,7 @@ function LoginForm() {
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, next: next !== "/" ? next : undefined }),
       });
       const data = await response.json().catch(() => ({}));
 
@@ -78,7 +79,7 @@ function LoginForm() {
       footer={
         <>
           还没有账号？{" "}
-          <Link href="/register" className={secondaryLinkClass}>
+          <Link href={`/register${nextQuery}`} className={secondaryLinkClass}>
             注册
           </Link>
         </>
@@ -128,7 +129,7 @@ function LoginForm() {
       ) : null}
 
       <p className="mt-4 text-center text-xs text-muted">
-        <Link href="/forgot-password" className={secondaryLinkClass}>
+        <Link href={`/forgot-password${nextQuery}`} className={secondaryLinkClass}>
           忘记密码？
         </Link>
       </p>

@@ -92,6 +92,7 @@ export async function issueAuthToken(
   userId: string,
   email: string,
   purpose: AuthTokenPurpose,
+  next?: string,
 ): Promise<IssuedToken> {
   const raw = createOpaqueToken();
   const expiresAt = new Date(Date.now() + TTL_MS[purpose]);
@@ -111,7 +112,7 @@ export async function issueAuthToken(
   ]);
 
   const copy = COPY[purpose];
-  const url = buildLink(copy.path, { token: raw });
+  const url = buildLink(copy.path, { token: raw, ...(next ? { next } : {}) });
 
   await sendMail({
     to: email,
@@ -135,6 +136,7 @@ export async function issueAuthTokenDeferred(
   userId: string,
   email: string,
   purpose: AuthTokenPurpose,
+  next?: string,
 ): Promise<IssuedToken> {
   const raw = createOpaqueToken();
   const expiresAt = new Date(Date.now() + TTL_MS[purpose]);
@@ -154,7 +156,7 @@ export async function issueAuthTokenDeferred(
   ]);
 
   const copy = COPY[purpose];
-  const url = buildLink(copy.path, { token: raw });
+  const url = buildLink(copy.path, { token: raw, ...(next ? { next } : {}) });
 
   void sendMail({
     to: email,

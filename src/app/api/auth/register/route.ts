@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { requireJsonContentType, sameOriginError } from "@/lib/auth/csrf";
 import { debugTokensEnabled, debugUrl } from "@/lib/auth/debug";
-import { registerSchema } from "@/lib/auth/email";
+import { registerSchema, safeNextPath } from "@/lib/auth/email";
 import { isMailerConfigured } from "@/lib/auth/mailer";
 import { hashPassword } from "@/lib/auth/password";
 import { checkRegisterAllowed } from "@/lib/auth/rate-limits";
@@ -46,6 +46,8 @@ export async function POST(req: Request) {
   }
 
   const { email, name, password } = parsed.data;
+  // 验证邮件里的链接带回原文档；只接受站内相对路径。
+  const next = safeNextPath((bodyResult.value as { next?: unknown }).next, "");
   const passwordHash = await hashPassword(password);
 
   let user;
@@ -65,7 +67,7 @@ export async function POST(req: Request) {
   const handle = await ensureHandle(user.id, name);
 
   // 注册不建立会话：未验证邮箱不能登录
-  const issued = await issueAuthToken(user.id, email, "verify_email");
+  const issued = await issueAuthToken(user.id, email, "verify_email", next || undefined);
 
   const guestId = await readGuestId();
   const mergedFavorites = guestId ? await mergeGuestFavorites(user.id, guestId) : 0;

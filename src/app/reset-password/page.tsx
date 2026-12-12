@@ -11,11 +11,14 @@ import {
   primaryButtonClass,
   secondaryLinkClass,
 } from "@/components/auth/AuthCard";
+import { safeNextPath } from "@/lib/auth/email";
 
 function ResetPasswordInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get("token") ?? "";
+  const next = safeNextPath(searchParams.get("next"), "");
+  const nextQuery = next && next !== "/" ? `?next=${encodeURIComponent(next)}` : "";
 
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -54,7 +57,8 @@ function ResetPasswordInner() {
         return;
       }
 
-      router.replace("/account");
+      // 重置接口会直接建立会话；有回程参数就回到原来的文档。
+      router.replace(next || "/account");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -70,7 +74,7 @@ function ResetPasswordInner() {
         title="链接不完整"
         description="这条重置链接缺少令牌，请重新申请一封。"
         footer={
-          <Link href="/forgot-password" className={secondaryLinkClass}>
+          <Link href={`/forgot-password${nextQuery}`} className={secondaryLinkClass}>
             重新申请
           </Link>
         }
@@ -86,7 +90,7 @@ function ResetPasswordInner() {
       title="设置新密码"
       description="重置成功后会自动登录，其它设备上的会话会失效。"
       footer={
-        <Link href="/login" className={secondaryLinkClass}>
+        <Link href={`/login${nextQuery}`} className={secondaryLinkClass}>
           返回登录
         </Link>
       }

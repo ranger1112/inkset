@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState, type FormEvent } from "react";
 import {
   AuthCard,
   ErrorBox,
@@ -11,8 +12,13 @@ import {
   primaryButtonClass,
   secondaryLinkClass,
 } from "@/components/auth/AuthCard";
+import { safeNextPath } from "@/lib/auth/email";
 
-export default function RegisterPage() {
+function RegisterForm() {
+  const searchParams = useSearchParams();
+  const next = safeNextPath(searchParams.get("next"), "");
+  const nextQuery = next && next !== "/" ? `?next=${encodeURIComponent(next)}` : "";
+
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
@@ -41,7 +47,7 @@ export default function RegisterPage() {
       const response = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, name, password }),
+        body: JSON.stringify({ email, name, password, next: next || undefined }),
       });
       const data = await response.json().catch(() => ({}));
 
@@ -79,7 +85,7 @@ export default function RegisterPage() {
       footer={
         <>
           已经有账号？{" "}
-          <Link href="/login" className={secondaryLinkClass}>
+          <Link href={`/login${nextQuery}`} className={secondaryLinkClass}>
             登录
           </Link>
         </>
@@ -95,6 +101,11 @@ export default function RegisterPage() {
               </Link>
             </p>
           ) : null}
+          <p className="mt-4 text-sm leading-6">
+            <Link href={`/login${nextQuery}`} className={secondaryLinkClass}>
+              验证完成后去登录
+            </Link>
+          </p>
         </>
       ) : (
         <form onSubmit={submit} className="mt-6 space-y-3">
@@ -155,6 +166,14 @@ export default function RegisterPage() {
 
       {error ? <ErrorBox>{error}</ErrorBox> : null}
     </AuthCard>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense fallback={null}>
+      <RegisterForm />
+    </Suspense>
   );
 }
 

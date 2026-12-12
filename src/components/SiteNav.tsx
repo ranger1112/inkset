@@ -20,7 +20,15 @@ import type { PublicUser } from "@/lib/auth/session";
  */
 export const AUTH_CHANGED_EVENT = "inkset:auth-changed";
 
-export function SiteNav() {
+export function SiteNav({
+  loginHref = "/login",
+  onLoginClick,
+}: {
+  /** 登录后回到哪里；排版页用它带上当前文章。 */
+  loginHref?: string;
+  /** 返回 false 时阻止跳转（例如正文交接失败或自行接管导航）。 */
+  onLoginClick?: (event: React.MouseEvent<HTMLAnchorElement>) => boolean;
+} = {}) {
   const pathname = usePathname();
   const [user, setUser] = useState<PublicUser | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -84,7 +92,10 @@ export function SiteNav() {
   if (!user) {
     return (
       <Link
-        href="/login"
+        href={loginHref}
+        onClick={(event) => {
+          if (onLoginClick && onLoginClick(event) === false) event.preventDefault();
+        }}
         aria-label="登录"
         title="登录"
         className={`${baseClass} ${stateClass}`}

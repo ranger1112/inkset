@@ -10,10 +10,13 @@ import {
   primaryButtonClass,
   secondaryLinkClass,
 } from "@/components/auth/AuthCard";
+import { safeNextPath } from "@/lib/auth/email";
 
 function VerifyEmailInner() {
   const searchParams = useSearchParams();
   const token = searchParams.get("token") ?? "";
+  const next = safeNextPath(searchParams.get("next"), "");
+  const loginHref = next && next !== "/" ? `/login?next=${encodeURIComponent(next)}` : "/login";
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -51,7 +54,7 @@ function VerifyEmailInner() {
         title="链接不完整"
         description="这条验证链接缺少令牌，请从邮件里重新打开。"
         footer={
-          <Link href="/login" className={secondaryLinkClass}>
+          <Link href={loginHref} className={secondaryLinkClass}>
             前往登录
           </Link>
         }
@@ -72,7 +75,7 @@ function VerifyEmailInner() {
       }
       footer={
         done ? (
-          <Link href="/login" className={secondaryLinkClass}>
+          <Link href={loginHref} className={secondaryLinkClass}>
             去登录
           </Link>
         ) : undefined

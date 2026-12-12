@@ -18,11 +18,14 @@ import { useFocusTrap } from "@/lib/use-focus-trap";
 export function LoginDialog({
   onClose,
   onSuccess,
+  next,
   title = "登录后继续",
   description = "登录后可以跨设备保存草稿、保存自己的排版风格。",
 }: {
   onClose: () => void;
   onSuccess?: () => void;
+  /** 注册 / 找回密码绕一圈后要回到的站内路径。 */
+  next?: string;
   title?: string;
   description?: string;
 }) {
@@ -54,7 +57,7 @@ export function LoginDialog({
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, next }),
       });
       const data = await response.json().catch(() => ({}));
 
@@ -156,10 +159,18 @@ export function LoginDialog({
         ) : null}
 
         <div className="mt-5 flex items-center justify-between border-t border-line pt-4 text-xs text-muted">
-          <Link href="/register" onClick={onClose} className={secondaryLinkClass}>
+          <Link
+            href={`/register${next ? `?next=${encodeURIComponent(next)}` : ""}`}
+            onClick={onClose}
+            className={secondaryLinkClass}
+          >
             注册账号
           </Link>
-          <Link href="/forgot-password" onClick={onClose} className={secondaryLinkClass}>
+          <Link
+            href={`/forgot-password${next ? `?next=${encodeURIComponent(next)}` : ""}`}
+            onClick={onClose}
+            className={secondaryLinkClass}
+          >
             忘记密码？
           </Link>
         </div>

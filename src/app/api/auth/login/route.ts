@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireJsonContentType, sameOriginError } from "@/lib/auth/csrf";
 import { debugUrl } from "@/lib/auth/debug";
-import { loginSchema } from "@/lib/auth/email";
+import { loginSchema, safeNextPath } from "@/lib/auth/email";
 import { DUMMY_PASSWORD_HASH, verifyPassword, hashPassword, needsRehash } from "@/lib/auth/password";
 import {
   checkLoginAllowed,
@@ -44,6 +44,8 @@ export async function POST(req: Request) {
   }
 
   const { email, password } = parsed.data;
+  // 未验证邮箱时补发的验证邮件也要带回原文档。
+  const next = safeNextPath((bodyResult.value as { next?: unknown }).next, "");
 
   const limitError = await checkLoginAllowed(req, email);
   if (limitError) return limitError;
@@ -87,7 +89,7 @@ export async function POST(req: Request) {
 
     const issued = pending
       ? null
-      : await issueAuthToken(user.id, user.email, "verify_email");
+      : await issueAuthToken(user.id, user.email, "verify_email", next || undefined);
 
     return NextResponse.json(
       {

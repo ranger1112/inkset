@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireJsonContentType, sameOriginError } from "@/lib/auth/csrf";
 import { debugTokensEnabled, debugUrl } from "@/lib/auth/debug";
-import { forgotPasswordSchema } from "@/lib/auth/email";
+import { forgotPasswordSchema, safeNextPath } from "@/lib/auth/email";
 import { isMailerConfigured } from "@/lib/auth/mailer";
 import { checkForgotAllowed } from "@/lib/auth/rate-limits";
 import { issueAuthTokenDeferred } from "@/lib/auth/token-issuance";
@@ -26,6 +26,7 @@ export async function POST(req: Request) {
   }
 
   const { email } = parsed.data;
+  const next = safeNextPath((bodyResult.value as { next?: unknown }).next, "");
 
   const limitError = await checkForgotAllowed(req, email);
   if (limitError) return limitError;
@@ -54,6 +55,7 @@ export async function POST(req: Request) {
     user.id,
     user.email,
     "reset_password",
+    next || undefined,
   );
 
   return NextResponse.json({

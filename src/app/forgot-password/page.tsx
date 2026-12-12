@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState, type FormEvent } from "react";
 import {
   AuthCard,
   ErrorBox,
@@ -11,8 +12,13 @@ import {
   primaryButtonClass,
   secondaryLinkClass,
 } from "@/components/auth/AuthCard";
+import { safeNextPath } from "@/lib/auth/email";
 
-export default function ForgotPasswordPage() {
+function ForgotPasswordForm() {
+  const searchParams = useSearchParams();
+  const next = safeNextPath(searchParams.get("next"), "");
+  const nextQuery = next && next !== "/" ? `?next=${encodeURIComponent(next)}` : "";
+
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -30,7 +36,7 @@ export default function ForgotPasswordPage() {
       const response = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, next: next || undefined }),
       });
       const data = await response.json().catch(() => ({}));
 
@@ -64,7 +70,7 @@ export default function ForgotPasswordPage() {
       footer={
         <>
           想起来了？{" "}
-          <Link href="/login" className={secondaryLinkClass}>
+          <Link href={`/login${nextQuery}`} className={secondaryLinkClass}>
             返回登录
           </Link>
         </>
@@ -94,11 +100,26 @@ export default function ForgotPasswordPage() {
       {notice ? <NoticeBox>{notice}</NoticeBox> : null}
       {devResetUrl ? (
         <p className="mt-3 text-xs leading-5">
-          <Link href={devResetUrl} className={secondaryLinkClass}>
+          <Link
+            href={
+              next
+                ? `${devResetUrl}${devResetUrl.includes("?") ? "&" : "?"}next=${encodeURIComponent(next)}`
+                : devResetUrl
+            }
+            className={secondaryLinkClass}
+          >
             开发模式：直接打开重置链接
           </Link>
         </p>
       ) : null}
     </AuthCard>
+  );
+}
+
+export default function ForgotPasswordPage() {
+  return (
+    <Suspense fallback={null}>
+      <ForgotPasswordForm />
+    </Suspense>
   );
 }
