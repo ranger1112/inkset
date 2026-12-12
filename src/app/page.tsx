@@ -150,11 +150,23 @@ export default async function Home({
           </dl>
         </div>
 
-        <form
-          action="/"
-          role="search"
-          className="mt-5 flex max-w-xl items-center border border-rule bg-card"
-        >
+      </section>
+
+      {dbError ? (
+        <div className="mt-6 border border-[#dcc3a0] bg-[#faf1e3] p-5 text-sm leading-7">
+          <p className="font-semibold">数据库还没连上</p>
+          <p className="mt-1 text-muted">先启动 Docker Desktop，然后执行：</p>
+          <pre className="mt-3 overflow-x-auto bg-[#2a241d] p-4 text-xs text-[#f4eadc]">
+{`docker compose up -d db
+npm run db:migrate
+npm run db:seed`}
+          </pre>
+        </div>
+      ) : null}
+
+      {/* 搜索、标签、排序共用一张筛选卡，不再分成三块横向区域 */}
+      <div className="mt-5 border border-rule bg-card">
+        <form action="/" role="search" className="flex items-center">
           <span className="grid h-11 w-11 shrink-0 place-items-center border-r border-line text-muted">
             <SearchIcon className="h-4 w-4" />
           </span>
@@ -176,23 +188,8 @@ export default async function Home({
             搜索
           </button>
         </form>
-      </section>
 
-      {dbError ? (
-        <div className="mt-6 border border-[#dcc3a0] bg-[#faf1e3] p-5 text-sm leading-7">
-          <p className="font-semibold">数据库还没连上</p>
-          <p className="mt-1 text-muted">先启动 Docker Desktop，然后执行：</p>
-          <pre className="mt-3 overflow-x-auto bg-[#2a241d] p-4 text-xs text-[#f4eadc]">
-{`docker compose up -d db
-npm run db:migrate
-npm run db:seed`}
-          </pre>
-        </div>
-      ) : null}
-
-      {/* 索引栏 */}
-      <div className="mt-5 flex flex-col gap-3 border-b border-line pb-3 lg:flex-row lg:items-end lg:justify-between lg:gap-5 lg:pb-4">
-        <div className="min-w-0">
+        <div className="border-t border-line px-3 py-2">
           {/*
            * 手机端标签横向滚动，避免标签多时把主题卡推到第二屏。
            * 36px 高是有意取舍：标签数量多，44px 触控标准会横滚很久。
@@ -227,44 +224,45 @@ npm run db:seed`}
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-3">
-          <span className="eyebrow shrink-0">排序</span>
-          <div
-            role="group"
-            aria-label="排序方式"
-            className="flex shrink-0 items-center border border-line"
-          >
-            {SORTS.map((item, index) => (
-              <Link
-                key={item.id}
-                href={hrefWith(params, "sort", item.id === "new" ? "" : item.id)}
-                aria-current={sort === item.id ? "true" : undefined}
-                className={`inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-3 text-xs transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                  index > 0 ? "border-l border-line" : ""
-                } ${
-                  sort === item.id
-                    ? "bg-foreground font-medium text-background"
-                    : "text-ink-soft hover:text-foreground"
-                }`}
-              >
-                {item.label}
-              </Link>
-            ))}
+        <div className="flex flex-col gap-2 border-t border-line px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-baseline gap-3">
+            <p className="eyebrow">
+              {q ? `搜索 “${q}” · ` : ""}
+              共 {total} 项
+              {tag ? ` · ${tag}` : ""}
+            </p>
+            {totalPages > 1 ? (
+              <p className="eyebrow">
+                {page} / {totalPages}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="eyebrow shrink-0">排序</span>
+            <div
+              role="group"
+              aria-label="排序方式"
+              className="flex shrink-0 items-center border border-line"
+            >
+              {SORTS.map((item, index) => (
+                <Link
+                  key={item.id}
+                  href={hrefWith(params, "sort", item.id === "new" ? "" : item.id)}
+                  aria-current={sort === item.id ? "true" : undefined}
+                  className={`inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-3 text-xs transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                    index > 0 ? "border-l border-line" : ""
+                  } ${
+                    sort === item.id
+                      ? "bg-foreground font-medium text-background"
+                      : "text-ink-soft hover:text-foreground"
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
-
-      <div className="mt-3 flex items-baseline justify-between gap-4">
-        <p className="eyebrow">
-          {q ? `搜索 “${q}” · ` : ""}
-          共 {total} 项
-          {tag ? ` · ${tag}` : ""}
-        </p>
-        {totalPages > 1 ? (
-          <p className="eyebrow">
-            {page} / {totalPages}
-          </p>
-        ) : null}
       </div>
 
       {themes.length === 0 && !dbError ? (
