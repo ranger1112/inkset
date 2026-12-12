@@ -116,12 +116,20 @@ function ColorInput({
           aria-invalid={!valid}
           onChange={(event) => {
             const next = event.target.value;
+            const trimmed = next.trim();
             setDraft(next);
-            if (isThemeColor(next)) onChange(next);
+            // 协议层不会 trim：粘贴进来的首尾空格在这里统一去掉，
+            // 保证字段、最近颜色、持久化和预览拿到同一个值。
+            if (isThemeColor(trimmed)) onChange(trimmed);
           }}
           onBlur={() => {
-            if (isThemeColor(draft)) rememberColor(draft);
-            else setDraft(value ?? "");
+            const trimmed = draft.trim();
+            if (isThemeColor(trimmed)) {
+              if (trimmed !== draft) setDraft(trimmed);
+              rememberColor(trimmed);
+            } else {
+              setDraft(value ?? "");
+            }
           }}
           className="h-10 min-w-0 flex-1 border-l border-line bg-transparent px-2 font-mono text-xs outline-none focus:border-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
         />
