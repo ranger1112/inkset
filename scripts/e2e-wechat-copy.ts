@@ -214,6 +214,8 @@ async function checkPreviewAndClipboardPadding(browser: Browser, fallback: boole
       if (scenario === "cached") {
         await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="页面背景颜色"]')?.value === "#123456");
       } else if (scenario === "reset") {
+        // 800px 下样式面板是独立视图，先切到「样式」再点恢复。
+        await page.locator("nav[aria-label='排版视图'] button::-p-text(样式)").click();
         await page.locator("button::-p-text(恢复原样)").click();
         await page.waitForFunction(() => localStorage.getItem("inkset:typeset-variant") === null && [...document.querySelectorAll("button")].some(b => b.textContent.trim() === "恢复原样" && b.disabled));
       } else {
