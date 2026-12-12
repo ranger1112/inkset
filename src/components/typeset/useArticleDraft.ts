@@ -65,12 +65,42 @@ function editId() {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * 只改地址、不新增历史条目。
+ *
+ * 必须把 Next.js 写在 `history.state` 里的路由树原样带回去：
+ * 传 `null` 会让后退/前进时路由器认不出目标条目，地址变了但页面
+ * 还停在旧主题上（F01）。`setTypesetQuery` 和清理一次性参数都要走这里。
+ */
+export function replaceHistoryUrl(url: URL | string) {
+  window.history.replaceState(window.history.state, "", url);
+}
+
+/**
+ * 等 Next.js 把 `__NA` / 路由树写进 history.state 后再改地址。
+ *
+ * App Router 的 history 补丁是 hydration 之后的 effect 里安装的；
+ * 首帧就 replaceState 会赶在补丁前把上一条历史写成 null，后退时
+ * 路由器认不出条目。轮询几帧，拿到内部状态后再替换。
+ */
+export function whenRouterStateReady(callback: () => void, attempts = 120) {
+  const tick = () => {
+    if (window.history.state?.__NA || attempts <= 0) {
+      callback();
+      return;
+    }
+    attempts -= 1;
+    window.setTimeout(tick, 16);
+  };
+  tick();
+}
+
 export function setTypesetQuery(name: "draft" | "local" | "variant", value: string) {
   const url = new URL(window.location.href);
   if (name === "draft") url.searchParams.delete("local");
   if (name === "local") url.searchParams.delete("draft");
   url.searchParams.set(name, value);
-  window.history.replaceState(null, "", url);
+  replaceHistoryUrl(url);
 }
 
 function localDraftKey(owner: string, id: string) {
@@ -204,9 +234,14 @@ export function useArticleDraft(
       showDocument();
       if (!owner && d.localId) {
         // 把未登录 id 同步进地址栏：登录弹窗成功后需要带着它回来取交接正文。
-        setTypesetQuery("local", d.localId);
-        const url = new URL(window.location.href);
-        setLoginHref(`/login?next=${encodeURIComponent(url.pathname + url.search + url.hash)}`);
+        // 必须等 Next 的路由状态就绪，否则后退会落在没有 history.state 的条目上。
+        const id = d.localId;
+        whenRouterStateReady(() => {
+          if (!active.current) return;
+          setTypesetQuery("local", id);
+          const url = new URL(window.location.href);
+          setLoginHref(`/login?next=${encodeURIComponent(url.pathname + url.search + url.hash)}`);
+        });
       }
       setRestored(d.text !== initialText && !d.conflict);
       setReady(true);
@@ -390,6 +425,14 @@ export function useArticleDraft(
     return writeStorage(`inkset:guest-handoff:${d.localId}`, snapshot);
   }
 
+  /** 点击登录时现算回程地址，避免首帧 href 还没带上 local 参数。 */
+  function getLoginHref(): string {
+    const url = new URL(window.location.href);
+    const id = doc.current.localId;
+    if (!owner && id) url.searchParams.set("local", id);
+    return `/login?next=${encodeURIComponent(url.pathname + url.search + url.hash)}`;
+  }
+
   function loginWithDraft(event: MouseEvent<HTMLAnchorElement>) {
     if (event.type === "auxclick" && event.button !== 1) return;
     if (owner) {
@@ -421,5 +464,6 @@ export function useArticleDraft(
   }, [owner, persistDraft]);
 
   return { markdown, dirty, ready, canUndo, conflict, unavailable, restored, saveState, savedAt, draftError,
-    changeMarkdown, resolveConflict, persistDraft, saveAsNew, loginWithDraft, stageLoginHandoff, loginHref };
+    changeMarkdown, resolveConflict, persistDraft, saveAsNew, loginWithDraft, stageLoginHandoff, loginHref,
+    getLoginHref };
 }

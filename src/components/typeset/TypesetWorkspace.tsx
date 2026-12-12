@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { ClipboardButton } from "@/components/ClipboardButton";
 import { LoginDialog } from "@/components/auth/LoginDialog";
@@ -10,12 +10,14 @@ import { SiteNav } from "@/components/SiteNav";
 import { ThemeFavoriteButton } from "@/components/ThemeFavoriteButton";
 import { ThemePreview } from "@/components/ThemePreview";
 import { TokenEditor, type TokenGroup } from "@/components/typeset/TokenEditor";
-import { useColumnResize } from "@/components/typeset/useColumnResize";
+import { COLUMN_LIMITS, useColumnResize } from "@/components/typeset/useColumnResize";
 import {
   GUEST_ARTICLE_KEY,
   readStorage,
+  replaceHistoryUrl,
   setTypesetQuery,
   useArticleDraft,
+  whenRouterStateReady,
   writeStorage,
   type CloudDraft,
 } from "@/components/typeset/useArticleDraft";
@@ -72,6 +74,27 @@ const STATUS_STYLE: Record<string, string> = {
   rejected: "bg-[#f7e4e2] text-[#9a3b33]",
   taken_down: "bg-[#eee9e2] text-[#6b645c]",
 };
+
+const GROUP_LABEL: Record<TokenGroup, string> = {
+  body: "正文",
+  headings: "标题",
+  spacing: "间距",
+  link: "链接",
+  blockquote: "引用",
+  inlineCode: "行内代码",
+  codeBlock: "代码块",
+};
+
+const PREVIEW_BLOCK_SELECTOR = ".theme-preview-content section > *";
+
+function isMobileLayout() {
+  return window.matchMedia("(max-width: 1023.98px)").matches;
+}
+
+/** 全局开了 scroll-behavior: smooth；视图切换恢复位置必须瞬时完成。 */
+function scrollPageTo(top: number) {
+  window.scrollTo({ top, behavior: "instant" });
+}
 
 /** 顶栏展示的保存时间，只要时分 */
 function formatClock(date: Date): string {
@@ -170,7 +193,8 @@ export function TypesetWorkspace({
 }) {
   const router = useRouter();
   const { markdown, dirty: dirtyMarkdown, ready, canUndo, conflict, unavailable, restored, saveState,
-    savedAt, draftError, changeMarkdown, resolveConflict, persistDraft, saveAsNew, stageLoginHandoff } =
+    savedAt, draftError, changeMarkdown, resolveConflict, persistDraft, saveAsNew, stageLoginHandoff,
+    loginHref, getLoginHref } =
     useArticleDraft(user?.id, theme.slug, initialMarkdown, initialDraft, requestedDraftId, localId);
   const [switching, setSwitching] = useState(false);
   // 当前正在编辑的风格。保存成功后要回写 id，否则再点保存会重复建副本。
@@ -184,7 +208,8 @@ export function TypesetWorkspace({
   const tokens = tokenState.tokens;
   const previewTokens = tokenState.previewTokens;
   const [history, setHistory] = useState<TokenHistory>({ past: [], future: [] });
-  const [resetNotice, setResetNotice] = useState(false);
+  // 分组重置 / 全部恢复后共用一个可见提示，附带撤销入口。
+  const [styleNotice, setStyleNotice] = useState<TokenGroup | "all" | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -193,6 +218,8 @@ export function TypesetWorkspace({
     initialSaveOpen && Boolean(user),
   );
   const [loginDialogOpen, setLoginDialogOpen] = useState(false);
+  // 从「存成我的风格」进登录时，注册 / 找回密码也要带着 save=1 回来。
+  const [loginNext, setLoginNext] = useState("");
   const [variantName, setVariantName] = useState(
     variant?.name ?? `${theme.name} · 我的版本`,
   );
@@ -208,9 +235,85 @@ export function TypesetWorkspace({
   // 连续输入合并成一步撤销：2.2 不会拆成 2 → 2.2 两条历史。
   const lastTokensChangeAt = useRef(0);
   const gridRef = useRef<HTMLDivElement>(null);
+  const previewScrollRef = useRef<HTMLDivElement>(null);
+  // 记录离开预览时视口顶部的段落及段内比例，重排后还能回到原段落。
+  const previewAnchorRef = useRef<{ index: number; ratio: number } | null>(null);
+  // 手机三视图各自保存 window 滚动位置；切回来不会被浏览器夹到较短的文档高度。
+  const viewScrollRef = useRef<Record<MobileView, number>>({
+    editor: 0,
+    preview: 0,
+    tokens: 0,
+  });
   const nameDialogRef = useFocusTrap<HTMLDivElement>(nameDialogOpen);
-  const { widths, onPointerDown, onPointerMove, onPointerUp, reset } =
+  const { widths, onPointerDown, onPointerMove, onPointerUp, reset, adjust } =
     useColumnResize(gridRef);
+
+  const capturePreviewAnchor = useCallback(() => {
+    const container = previewScrollRef.current;
+    if (!container || container.getClientRects().length === 0) return;
+    const blocks = container.querySelectorAll<HTMLElement>(PREVIEW_BLOCK_SELECTOR);
+    if (!blocks.length) return;
+    const top = isMobileLayout() ? 0 : container.getBoundingClientRect().top;
+    let index = blocks.length - 1;
+    for (let i = 0; i < blocks.length; i += 1) {
+      if (blocks[i].getBoundingClientRect().bottom > top) {
+        index = i;
+        break;
+      }
+    }
+    const rect = blocks[index].getBoundingClientRect();
+    previewAnchorRef.current = {
+      index,
+      ratio: Math.min(1, Math.max(0, (top - rect.top) / Math.max(1, rect.height))),
+    };
+  }, []);
+
+  const restorePreviewAnchor = useCallback(() => {
+    const anchor = previewAnchorRef.current;
+    const container = previewScrollRef.current;
+    if (!anchor || !container || container.getClientRects().length === 0) return false;
+    const node = container.querySelectorAll<HTMLElement>(PREVIEW_BLOCK_SELECTOR)[anchor.index];
+    if (!node) return false;
+    const rect = node.getBoundingClientRect();
+    const offset = anchor.ratio * Math.max(1, rect.height);
+    // 目标是把段落顶边放回视口上方 offset 处，所以是加不是减。
+    const mobile = isMobileLayout();
+    const target = mobile
+      ? window.scrollY + rect.top + offset
+      : container.scrollTop + rect.top - container.getBoundingClientRect().top + offset;
+    if (mobile) {
+      scrollPageTo(target);
+    } else {
+      container.scrollTop = target;
+    }
+    previewAnchorRef.current = null;
+    return true;
+  }, []);
+
+  function handleDividerKey(which: "preview" | "tokens") {
+    return (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      // 分隔线向左拖 = 右侧栏变宽；键盘方向保持一致。
+      adjust(which, event.key === "ArrowLeft" ? 20 : -20);
+    };
+  }
+
+  function switchMobileView(next: MobileView) {
+    if (next === mobileView) return;
+    viewScrollRef.current[mobileView] = window.scrollY;
+    if (mobileView === "preview" && next !== "preview") capturePreviewAnchor();
+    setMobileView(next);
+  }
+
+  useEffect(() => {
+    if (!isMobileLayout()) return;
+    const frame = requestAnimationFrame(() => {
+      if (mobileView === "preview" && restorePreviewAnchor()) return;
+      scrollPageTo(viewScrollRef.current[mobileView] ?? 0);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [mobileView, restorePreviewAnchor]);
 
   /** 只把合法 tokens 记为「最后一次可用预览」，非法中间态只更新编辑值。 */
   function setTokens(next: ThemeTokens) {
@@ -315,7 +418,12 @@ export function TypesetWorkspace({
     const url = new URL(window.location.href);
     if (!url.searchParams.has("save")) return;
     url.searchParams.delete("save");
-    window.history.replaceState(null, "", url);
+    const current = window.location.pathname + window.location.search;
+    whenRouterStateReady(() => {
+      // 等待期间用户可能已经离开，别把地址栏改回旧页面。
+      if (window.location.pathname + window.location.search !== current) return;
+      replaceHistoryUrl(url);
+    });
   }, [initialSaveOpen]);
 
   useEffect(() => {
@@ -391,6 +499,12 @@ export function TypesetWorkspace({
   }, [markdown, parsedTokens, previewParsed, originalParsed, compareOriginal]);
 
   const html = rendered.html;
+
+  // 排版值变化导致预览重排时，优先回到原段落，而不是让滚动位置随机漂移。
+  useEffect(() => {
+    restorePreviewAnchor();
+  }, [html, restorePreviewAnchor]);
+
   const words = useMemo(() => countWords(markdown), [markdown]);
 
   const saveLabel = unavailable ? "云端草稿不可用" : conflict
@@ -407,6 +521,8 @@ export function TypesetWorkspace({
 
   function updateTokens(next: ThemeTokens) {
     if (stableStringify(next) === stableStringify(tokens)) return;
+    // 先记住当前段落，等预览重排后按段落恢复，而不是留在随机滚动位置。
+    capturePreviewAnchor();
     const now = Date.now();
     const coalesce = now - lastTokensChangeAt.current < 600;
     lastTokensChangeAt.current = now;
@@ -416,7 +532,7 @@ export function TypesetWorkspace({
         : { past: [...previous.past.slice(-49), tokens], future: [] },
     );
     setTokens(next);
-    setResetNotice(false);
+    setStyleNotice(null);
     setSaveNotice("");
   }
 
@@ -429,7 +545,7 @@ export function TypesetWorkspace({
       future: [tokens, ...history.future].slice(0, 50),
     });
     setTokens(previous);
-    setResetNotice(false);
+    setStyleNotice(null);
     setSaveNotice("");
   }
 
@@ -442,7 +558,7 @@ export function TypesetWorkspace({
       future: history.future.slice(1),
     });
     setTokens(next);
-    setResetNotice(false);
+    setStyleNotice(null);
     setSaveNotice("");
   }
 
@@ -507,7 +623,10 @@ export function TypesetWorkspace({
         next.codeBlock.highlight = baseTokens.codeBlock.highlight;
         break;
     }
+    // 分组重置本身必须是一条独立历史：紧跟在输入后点重置时也不能被 600ms 合并掉。
+    lastTokensChangeAt.current = 0;
     updateTokens(next);
+    setStyleNotice(group);
   }
 
   function resetStyles() {
@@ -519,7 +638,7 @@ export function TypesetWorkspace({
     }));
     setTokens(baseTokens);
     clearVariantCache();
-    setResetNotice(true);
+    setStyleNotice("all");
     setSaveNotice("");
   }
 
@@ -608,6 +727,14 @@ export function TypesetWorkspace({
         setSaveError("浏览器无法暂存当前文章，请先复制正文再登录。");
         return;
       }
+      // 从注册 / 找回密码绕一圈回来时，也要继续打开命名确认框。
+      // 回程从 getLoginHref() 取，保证首帧也带着未登录文档 id。
+      const nextPath = new URL(getLoginHref(), window.location.origin).searchParams.get("next");
+      if (nextPath) {
+        const url = new URL(nextPath, window.location.origin);
+        url.searchParams.set("save", "1");
+        setLoginNext(url.pathname + url.search + url.hash);
+      }
       setLoginDialogOpen(true);
       return;
     }
@@ -615,9 +742,29 @@ export function TypesetWorkspace({
     setNameDialogOpen(true);
   }
 
+  /** 顶栏登录：先交接正文，登录后回到当前文档；不触发保存弹窗。 */
+  function handleTopLogin(event: React.MouseEvent<HTMLAnchorElement>): boolean {
+    const staged = stageLoginHandoff();
+    // 修饰键 / 中键交给浏览器开新标签；普通点击用现算的回程地址。
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+      return true;
+    }
+    if (!staged) {
+      setSaveError("浏览器无法暂存当前文章，请先复制正文再登录。");
+      return false;
+    }
+    router.push(getLoginHref());
+    return false;
+  }
+
   /** 登录成功后整页回来：文章从交接记录恢复，保存弹窗自动续上。 */
   function resumeAfterLogin() {
-    const url = new URL(window.location.href);
+    const nextPath = new URL(getLoginHref(), window.location.origin).searchParams.get("next");
+    if (!nextPath) {
+      window.location.reload();
+      return;
+    }
+    const url = new URL(nextPath, window.location.origin);
     url.searchParams.set("save", "1");
     window.location.assign(url.toString());
   }
@@ -816,7 +963,7 @@ export function TypesetWorkspace({
               </span>
             ) : null}
           </div>
-          <SiteNav />
+          <SiteNav loginHref={loginHref} onLoginClick={handleTopLogin} />
         </div>
       </div>
 
@@ -941,13 +1088,19 @@ export function TypesetWorkspace({
           role="separator"
           aria-orientation="vertical"
           aria-label="调整预览栏宽度"
+          aria-valuenow={widths.preview}
+          aria-valuemin={COLUMN_LIMITS.min.preview}
+          aria-valuemax={COLUMN_LIMITS.max}
+          aria-valuetext={`${widths.preview}px`}
+          tabIndex={0}
+          onKeyDown={handleDividerKey("preview")}
           onPointerDown={onPointerDown("preview")}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
           onLostPointerCapture={onPointerUp}
           onDoubleClick={reset}
-          className="typeset-divider hidden cursor-col-resize touch-none items-center justify-center bg-line transition hover:bg-accent lg:flex"
+          className="typeset-divider hidden cursor-col-resize touch-none items-center justify-center bg-line transition hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent lg:flex"
         >
           <span className="h-8 w-px bg-line-strong" />
         </div>
@@ -966,7 +1119,7 @@ export function TypesetWorkspace({
             >
               390px
             </span>
-            <div className="h-full overflow-y-auto bg-[#e8e3d7] p-4">
+            <div ref={previewScrollRef} className="h-full overflow-y-auto bg-[#e8e3d7] p-4">
               {rendered.error ? (
                 <p
                   role="alert"
@@ -976,7 +1129,13 @@ export function TypesetWorkspace({
                 </p>
               ) : null}
               {html ? (
-                <ThemePreview html={html} />
+                <>
+                  <ThemePreview html={html} />
+                  {/* 长文末尾的就近复制入口；位于正文之后，不遮最后一行 */}
+                  <div data-preview-copy className="mx-auto mt-4 w-full max-w-[390px] pb-2">
+                    <ClipboardButton html={html} label="复制全文" className="w-full" />
+                  </div>
+                </>
               ) : (
                 <div className="mx-auto flex h-full min-h-[360px] w-full max-w-[390px] items-center justify-center bg-white text-xs text-muted">
                   {rendered.error ? "上一次有效预览为空" : "渲染中…"}
@@ -991,6 +1150,12 @@ export function TypesetWorkspace({
           role="separator"
           aria-orientation="vertical"
           aria-label="调整微调栏宽度"
+          aria-valuenow={widths.tokens}
+          aria-valuemin={COLUMN_LIMITS.min.tokens}
+          aria-valuemax={COLUMN_LIMITS.max}
+          aria-valuetext={`${widths.tokens}px`}
+          tabIndex={0}
+          onKeyDown={handleDividerKey("tokens")}
           data-typeset-divider="tokens"
           onPointerDown={onPointerDown("tokens")}
           onPointerMove={onPointerMove}
@@ -998,7 +1163,7 @@ export function TypesetWorkspace({
           onPointerCancel={onPointerUp}
           onLostPointerCapture={onPointerUp}
           onDoubleClick={reset}
-          className="typeset-divider hidden cursor-col-resize touch-none items-center justify-center bg-line transition hover:bg-accent xl:flex"
+          className="typeset-divider hidden cursor-col-resize touch-none items-center justify-center bg-line transition hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent xl:flex"
         >
           <span className="h-8 w-px bg-line-strong" />
         </div>
@@ -1035,16 +1200,43 @@ export function TypesetWorkspace({
           </div>
 
           <div className="shrink-0 border-t border-line px-3 py-2">
-            {resetNotice ? (
+            {/* 手机端顶栏的撤销/重做被隐藏，这里提供常驻入口 */}
+            <div className="mb-2 flex items-stretch border border-line sm:hidden">
+              <button
+                type="button"
+                data-mobile-undo
+                onClick={undoStyles}
+                disabled={!history.past.length}
+                aria-label="撤销样式修改"
+                className="h-9 flex-1 text-xs text-ink-soft transition hover:bg-card hover:text-foreground disabled:opacity-30"
+              >
+                ↶ 撤销
+              </button>
+              <span className="w-px bg-line" />
+              <button
+                type="button"
+                data-mobile-redo
+                onClick={redoStyles}
+                disabled={!history.future.length}
+                aria-label="重做样式修改"
+                className="h-9 flex-1 text-xs text-ink-soft transition hover:bg-card hover:text-foreground disabled:opacity-30"
+              >
+                ↷ 重做
+              </button>
+            </div>
+            {styleNotice ? (
               <div
                 role="status"
                 className="mb-2 flex items-center justify-between gap-2 border border-[#bcded0] bg-[#eef6f1] px-3 py-2 text-xs text-[#23624f]"
               >
-                <span>已恢复原样</span>
+                <span>
+                  {styleNotice === "all" ? "已恢复原样" : `已重置${GROUP_LABEL[styleNotice]}`}
+                </span>
                 <button
                   type="button"
                   onClick={undoStyles}
-                  className="min-h-8 underline underline-offset-4"
+                  disabled={!history.past.length}
+                  className="min-h-8 underline underline-offset-4 disabled:opacity-40"
                 >
                   撤销
                 </button>
@@ -1107,6 +1299,7 @@ export function TypesetWorkspace({
         <LoginDialog
           onClose={() => setLoginDialogOpen(false)}
           onSuccess={resumeAfterLogin}
+          next={loginNext}
           title="登录后保存风格"
           description="登录后可以把当前微调结果存成自己的风格，随时继续编辑或投稿。"
         />
@@ -1199,7 +1392,7 @@ export function TypesetWorkspace({
           <button
             key={view}
             type="button"
-            onClick={() => setMobileView(view)}
+            onClick={() => switchMobileView(view)}
             aria-pressed={mobileView === view}
             className={`min-h-12 border-t-2 text-xs font-medium transition ${
               mobileView === view

@@ -239,6 +239,14 @@ body:has(.typeset-shell) > main {
  * 关闭时移出视口，xl 以上恢复成正常网格列。
  */
 @media (min-width: 1024px) and (max-width: 1279.98px) {
+  /*
+   * 抽屉滑入动画的 translateX(100%) 也会暂时算作滚动溢出。
+   * 只裁横向，纵向滚动和焦点轮廓不受影响。
+   */
+  .typeset-grid {
+    overflow-x: clip;
+  }
+
   .typeset-token-panel {
     position: absolute;
     top: 0;
@@ -250,18 +258,21 @@ body:has(.typeset-shell) > main {
     background: var(--card);
     border-left: 1px solid var(--line);
     box-shadow: var(--shadow-lift);
-    transition: transform 180ms ease;
   }
 
+  /*
+   * 关闭态直接 display:none。
+   * 之前用 translateX(100%) 藏在视口外，绝对定位的面板仍算滚动溢出，
+   * 1024px 下会多出约 350px 的横向滚动。display:none 不占滚动区域，
+   * 打开时用动画补回滑入感。
+   */
   .typeset-token-panel[data-open="false"] {
-    visibility: hidden;
-    pointer-events: none;
-    transform: translateX(100%);
+    display: none;
   }
 
   .typeset-token-panel[data-open="true"] {
-    visibility: visible;
-    transform: translateX(0);
+    display: flex;
+    animation: typeset-drawer-in 180ms ease;
   }
 
   .typeset-drawer-backdrop {
@@ -276,6 +287,15 @@ body:has(.typeset-shell) > main {
 @media (max-width: 1023.98px), (min-width: 1280px) {
   .typeset-drawer-backdrop {
     display: none;
+  }
+}
+
+@keyframes typeset-drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
   }
 }
 

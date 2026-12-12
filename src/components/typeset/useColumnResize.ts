@@ -26,6 +26,9 @@ const MIN = {
 
 const MAX = 900;
 
+/** 键盘调宽与读屏需要知道边界，和拖拽共用同一组限制。 */
+export const COLUMN_LIMITS = { min: MIN, max: MAX } as const;
+
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, Math.round(value)));
 }
@@ -237,11 +240,31 @@ export function useColumnResize(containerRef: React.RefObject<HTMLDivElement | n
     persist(DEFAULT_WIDTHS);
   }, [persist]);
 
+  /** 键盘调宽：每次 20px，边界与拖拽一致。 */
+  const adjust = useCallback(
+    (which: "preview" | "tokens", delta: number) => {
+      setWidths((prev) => {
+        const total = containerRef.current?.clientWidth ?? 0;
+        const other = which === "preview" ? prev.tokens : prev.preview;
+        const ceiling = total > 0 ? total - other - MIN.editor - 10 : MAX;
+        const min = which === "preview" ? MIN.preview : MIN.tokens;
+        const current = which === "preview" ? prev.preview : prev.tokens;
+        const value = clamp(current + delta, min, Math.min(MAX, Math.max(min, ceiling)));
+        if (value === current) return prev;
+        const next = { ...prev, [which]: value };
+        persist(next);
+        return next;
+      });
+    },
+    [containerRef, persist],
+  );
+
   return {
     widths,
     onPointerDown,
     onPointerMove,
     onPointerUp: endDrag,
     reset,
+    adjust,
   };
 }
