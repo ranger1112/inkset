@@ -149,6 +149,8 @@ export function useArticleDraft(
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [draftError, setDraftError] = useState("");
+  // 本机 localStorage 写入失败时不能再显示「已保存在本机」。
+  const [localSaveFailed, setLocalSaveFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const [loginHref, setLoginHref] = useState(`/login?next=/typeset/${slug}`);
 
@@ -274,9 +276,12 @@ export function useArticleDraft(
         attempted: action === "recover" ? undefined : d.pending?.attempted,
         creationKey: d.id ? undefined : d.pending?.creationKey ?? d.localId ?? edit,
       } : null;
-      writeStorage(d.key, d.pending && JSON.stringify(d.pending));
+      const stored = d.pending
+        ? writeStorage(d.key, JSON.stringify(d.pending))
+        : writeStorage(d.key, null);
+      setLocalSaveFailed(!stored);
     } else {
-      writeStorage(guestKey, next);
+      setLocalSaveFailed(!writeStorage(guestKey, next));
     }
     setDraftError("");
     if (!d.request) setSaveState("idle");
@@ -464,6 +469,6 @@ export function useArticleDraft(
   }, [owner, persistDraft]);
 
   return { markdown, dirty, ready, canUndo, conflict, unavailable, restored, saveState, savedAt, draftError,
-    changeMarkdown, resolveConflict, persistDraft, saveAsNew, loginWithDraft, stageLoginHandoff, loginHref,
-    getLoginHref };
+    localSaveFailed, changeMarkdown, resolveConflict, persistDraft, saveAsNew, loginWithDraft,
+    stageLoginHandoff, loginHref, getLoginHref };
 }

@@ -1,9 +1,15 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { LengthInput } from "@/components/LengthInput";
 import { RegionSpacingEditor } from "@/components/RegionSpacingEditor";
 import { applyBodyStyle, resolveBodyStyle } from "@/lib/body-style";
+import {
+  diffStyleFields,
+  resetStyleField,
+  STYLE_GROUP_LABELS,
+  type StyleDiff,
+} from "@/lib/style-diff";
 import {
   getRecentColorsServerSnapshot,
   getRecentColorsSnapshot,
@@ -52,7 +58,9 @@ export type TokenGroup =
 
 type Props = {
   tokens: ThemeTokens;
-  onChange: (next: ThemeTokens) => void;
+  /** 当前主题 / 已保存风格的基准值，用来计算「已修改」差异。 */
+  baseTokens: ThemeTokens;
+  onChange: (next: ThemeTokens, options?: { forceHistory?: boolean }) => void;
   /** 把某一组恢复到当前风格基准值。 */
   onResetGroup?: (group: TokenGroup) => void;
   /** 每组的已修改状态：用来显示重置入口。 */
@@ -164,12 +172,14 @@ function ColorInput({
 
 function Group({
   title,
+  group,
   children,
   defaultOpen = true,
   modified = false,
   onReset,
 }: {
   title: string;
+  group?: TokenGroup;
   children: React.ReactNode;
   defaultOpen?: boolean;
   modified?: boolean;
@@ -178,6 +188,7 @@ function Group({
   return (
     <details
       open={defaultOpen}
+      data-style-group={group}
       className="border-b border-line py-1 last:border-b-0"
     >
       <summary className="flex cursor-pointer list-none items-center justify-between py-2.5 text-[13px] font-medium text-ink-soft [&::-webkit-details-marker]:hidden">
@@ -221,15 +232,38 @@ function Group({
 
 export function TokenEditor({
   tokens,
+  baseTokens,
   onChange,
   onResetGroup,
   changedGroups,
 }: Props) {
+  const [mode, setMode] = useState<"all" | "modified">("all");
+  const allRef = useRef<HTMLButtonElement>(null);
+  const modifiedRef = useRef<HTMLButtonElement>(null);
+  const diffRef = useRef<HTMLDivElement>(null);
+  const diffs = useMemo(() => diffStyleFields(tokens, baseTokens), [tokens, baseTokens]);
+
   function patch(fn: (draft: ThemeTokens) => void) {
     // 结构化克隆一层，避免直接改父组件持有的对象
     const next = JSON.parse(JSON.stringify(tokens)) as ThemeTokens;
     fn(next);
     onChange(next);
+  }
+
+  function resetField(diff: StyleDiff, index: number) {
+    onChange(resetStyleField(tokens, baseTokens, diff.field.id), {
+      forceHistory: true,
+    });
+    // 恢复后当前行会消失：焦点移到下一条，没有下一条就回到筛选按钮。
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const buttons = diffRef.current?.querySelectorAll<HTMLButtonElement>(
+          "[data-reset-field]",
+        );
+        const next = buttons?.[Math.min(index, (buttons?.length ?? 0) - 1)];
+        (next ?? modifiedRef.current ?? allRef.current)?.focus();
+      });
+    });
   }
 
   // 正文字号 / 行高 / 颜色真正生效的是「段落合成值」，
@@ -242,9 +276,103 @@ export function TokenEditor({
 
   return (
     <div className="bg-card">
-      <div className="px-4">
-        <Group
-          title="正文"
+      <div className="sticky top-0 z-10 border-b border-line bg-card/95 px-4 py-2 backdrop-blur-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            role="group"
+            aria-label="样式属性范围"
+            className="flex items-stretch border border-line text-xs"
+          >
+            <button
+              ref={allRef}
+              type="button"
+              aria-pressed={mode === "all"}
+              onClick={() => setMode("all")}
+              className={`min-h-8 px-3 transition ${
+                mode === "all"
+                  ? "bg-foreground font-medium text-background"
+                  : "text-ink-soft hover:text-foreground"
+              }`}
+            >
+              全部属性
+            </button>
+            <span className="w-px bg-line" />
+            <button
+              ref={modifiedRef}
+              type="button"
+              aria-pressed={mode === "modified"}
+              onClick={() => setMode("modified")}
+              className={`min-h-8 px-3 transition ${
+                mode === "modified"
+                  ? "bg-foreground font-medium text-background"
+                  : "text-ink-soft hover:text-foreground"
+              }`}
+            >
+              已修改 <span className="font-mono">{diffs.length}</span>
+            </button>
+          </div>
+          <span className="text-[11px] text-muted">按当前主题原值计算</span>
+        </div>
+      </div>
+
+      {mode === "modified" ? (
+        <div ref={diffRef}>
+          {diffs.length ? (
+            diffs.map((diff, index) => {
+              const firstOfGroup =
+                index === 0 || diffs[index - 1].field.group !== diff.field.group;
+              return (
+                <div key={diff.field.id}>
+                  {firstOfGroup ? (
+                    <p className="eyebrow px-4 pt-3">
+                      {STYLE_GROUP_LABELS[diff.field.group]}
+                    </p>
+                  ) : null}
+                  <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
+                    <div className="min-w-0">
+                      <p className="text-xs text-ink-soft">{diff.field.label}</p>
+                      <p className="mt-0.5 truncate font-mono text-[11px] text-muted">
+                        <span className="line-through decoration-line-strong">
+                          {diff.from}
+                        </span>
+                        <span aria-hidden> → </span>
+                        <span className="text-foreground">{diff.to}</span>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      data-reset-field={diff.field.id}
+                      aria-label={`恢复${diff.field.label}`}
+                      onClick={() => resetField(diff, index)}
+                      className="min-h-8 shrink-0 border border-line px-2 text-[11px] text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    >
+                      恢复
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          ) : (
+            <div className="px-4 py-8 text-center">
+              <p className="text-sm font-medium">当前使用主题原样</p>
+              <p className="mt-1 text-xs leading-5 text-muted">
+                改动任意属性后，这里只列出与主题原值不同的项。
+              </p>
+              <button
+                type="button"
+                onClick={() => setMode("all")}
+                className="mt-4 min-h-9 border border-rule px-3 text-xs text-ink-soft transition hover:text-foreground"
+              >
+                查看全部属性
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="px-4">
+          <Group
+            title="正文"
+            group="body"
           modified={changedGroups?.body}
           onReset={onResetGroup ? () => onResetGroup("body") : undefined}
         >
@@ -320,6 +448,7 @@ export function TokenEditor({
 
         <Group
           title="标题"
+          group="headings"
           modified={changedGroups?.headings}
           onReset={onResetGroup ? () => onResetGroup("headings") : undefined}
         >
@@ -397,6 +526,7 @@ export function TokenEditor({
 
         <Group
           title="区域间距"
+          group="spacing"
           modified={changedGroups?.spacing}
           onReset={onResetGroup ? () => onResetGroup("spacing") : undefined}
         >
@@ -407,6 +537,7 @@ export function TokenEditor({
 
         <Group
           title="链接"
+          group="link"
           defaultOpen={false}
           modified={changedGroups?.link}
           onReset={onResetGroup ? () => onResetGroup("link") : undefined}
@@ -424,6 +555,7 @@ export function TokenEditor({
 
         <Group
           title="引用"
+          group="blockquote"
           defaultOpen={false}
           modified={changedGroups?.blockquote}
           onReset={onResetGroup ? () => onResetGroup("blockquote") : undefined}
@@ -459,6 +591,7 @@ export function TokenEditor({
 
         <Group
           title="行内代码"
+          group="inlineCode"
           defaultOpen={false}
           modified={changedGroups?.inlineCode}
           onReset={onResetGroup ? () => onResetGroup("inlineCode") : undefined}
@@ -485,6 +618,7 @@ export function TokenEditor({
 
         <Group
           title="代码块"
+          group="codeBlock"
           defaultOpen={false}
           modified={changedGroups?.codeBlock}
           onReset={onResetGroup ? () => onResetGroup("codeBlock") : undefined}
@@ -550,7 +684,8 @@ export function TokenEditor({
             </select>
           </label>
         </Group>
-      </div>
+        </div>
+      )}
 
       <p className="border-t border-line px-4 py-2.5 text-[11px] leading-4 text-muted">
         所有改动都要通过主题协议白名单校验，非法值会在预览时被拒绝。

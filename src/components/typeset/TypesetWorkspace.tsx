@@ -87,6 +87,119 @@ const GROUP_LABEL: Record<TokenGroup, string> = {
 
 const PREVIEW_BLOCK_SELECTOR = ".theme-preview-content section > *";
 
+const PICKABLE_SELECTOR =
+  "h1,h2,h3,h4,h5,h6,p,li,blockquote,a,pre,code,table,hr,img,strong,em,del";
+
+type PickTarget = {
+  group: TokenGroup;
+  label: string;
+  hint: string;
+  fieldLabel?: string;
+};
+
+/** 预览元素 → 样式面板里的分组和优先聚焦字段。 */
+function pickTargetFor(element: HTMLElement): PickTarget | null {
+  if (element.closest("pre")) {
+    return {
+      group: "codeBlock",
+      label: "代码块",
+      hint: "修改将应用于全文代码块",
+      fieldLabel: "圆角",
+    };
+  }
+  if (element.closest("code")) {
+    return {
+      group: "inlineCode",
+      label: "行内代码",
+      hint: "修改将应用于全文行内代码",
+      fieldLabel: "背景色值",
+    };
+  }
+  const heading = element.closest("h1,h2,h3,h4,h5,h6");
+  if (heading) {
+    const tag = heading.tagName.toLowerCase();
+    const map: Record<string, { label: string; fieldLabel: string }> = {
+      h1: { label: "一级标题", fieldLabel: "一级标题字号" },
+      h2: { label: "二级标题", fieldLabel: "二级标题字号" },
+      h3: { label: "三级标题", fieldLabel: "三级标题字号" },
+    };
+    const target = map[tag];
+    if (!target) return null;
+    return {
+      group: "headings",
+      label: target.label,
+      hint: `修改将应用于全文${target.label}`,
+      fieldLabel: target.fieldLabel,
+    };
+  }
+  if (element.closest("blockquote")) {
+    return {
+      group: "blockquote",
+      label: "引用",
+      hint: "修改将应用于全文引用",
+      fieldLabel: "文字颜色色值",
+    };
+  }
+  if (element.closest("a")) {
+    return {
+      group: "link",
+      label: "链接",
+      hint: "修改将应用于全文链接",
+      fieldLabel: "链接颜色色值",
+    };
+  }
+  if (element.closest("ul, ol, li")) {
+    return {
+      group: "spacing",
+      label: "列表",
+      hint: "列表间距在「区域间距」中调整",
+    };
+  }
+  if (element.closest("table, hr, img")) {
+    return {
+      group: "spacing",
+      label: "区域",
+      hint: "该元素的间距在「区域间距」中调整",
+    };
+  }
+  if (element.closest("p, strong, em, del")) {
+    return {
+      group: "body",
+      label: "正文",
+      hint: "修改将应用于全文正文",
+      fieldLabel: "字号",
+    };
+  }
+  return null;
+}
+
+function clearPickMarks() {
+  document.querySelectorAll("[data-picked],[data-pick-hover]").forEach((node) => {
+    node.removeAttribute("data-picked");
+    node.removeAttribute("data-pick-hover");
+  });
+}
+
+function normalizedPreviewText(value: string) {
+  return value.replace(/\s+/g, "").slice(0, 40);
+}
+
+/** 从光标所在的空行分隔块里取一个足够独特的文本签名。 */
+function caretBlockSignature(value: string, position: number) {
+  const start = value.lastIndexOf("\n\n", Math.max(0, position - 1)) + 2;
+  const end = value.indexOf("\n\n", position);
+  const block = value.slice(start, end === -1 ? undefined : end);
+  const line = block.split("\n").find((item) => item.trim());
+  if (!line) return "";
+  return normalizedPreviewText(
+    line
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/^>\s?/, "")
+      .replace(/^[-*+]\s+/, "")
+      .replace(/^\d+\.\s+/, ""),
+  );
+}
+
 function isMobileLayout() {
   return window.matchMedia("(max-width: 1023.98px)").matches;
 }
@@ -193,8 +306,8 @@ export function TypesetWorkspace({
 }) {
   const router = useRouter();
   const { markdown, dirty: dirtyMarkdown, ready, canUndo, conflict, unavailable, restored, saveState,
-    savedAt, draftError, changeMarkdown, resolveConflict, persistDraft, saveAsNew, stageLoginHandoff,
-    loginHref, getLoginHref } =
+    savedAt, draftError, localSaveFailed, changeMarkdown, resolveConflict, persistDraft, saveAsNew,
+    stageLoginHandoff, loginHref, getLoginHref } =
     useArticleDraft(user?.id, theme.slug, initialMarkdown, initialDraft, requestedDraftId, localId);
   const [switching, setSwitching] = useState(false);
   // 当前正在编辑的风格。保存成功后要回写 id，否则再点保存会重复建副本。
@@ -230,6 +343,16 @@ export function TypesetWorkspace({
   // xl 以上三栏常驻，但允许把第三栏收起来给正文/预览让位。
   const [tokensCollapsed, setTokensCollapsed] = useState(false);
   const [compareOriginal, setCompareOriginal] = useState(false);
+  // 预览点选模式：点中元素后只展开对应的样式分组。
+  const [pickMode, setPickMode] = useState(false);
+  const [pickHint, setPickHint] = useState("");
+  const pickToggleRef = useRef<HTMLButtonElement>(null);
+  // 编辑光标跟随：用户手动滚动预览后暂停，点「回到编辑位置」再恢复。
+  const [followPreview, setFollowPreview] = useState(false);
+  const [followPaused, setFollowPaused] = useState(false);
+  const followScrollRef = useRef(false);
+  // 预览纸面的实测宽度：390px 是上限，窄屏实际只有 348px 左右。
+  const [paperWidth, setPaperWidth] = useState(390);
 
   const restoredRef = useRef(false);
   // 连续输入合并成一步撤销：2.2 不会拆成 2 → 2.2 两条历史。
@@ -305,6 +428,118 @@ export function TypesetWorkspace({
     if (mobileView === "preview" && next !== "preview") capturePreviewAnchor();
     setMobileView(next);
   }
+
+  /** 把光标所在段落滚到预览顶部附近；force 用于开启 / 恢复跟随的瞬间。 */
+  function followCaretIntoPreview(force = false) {
+    if (!force && (!followPreview || followPaused)) return;
+    const textarea = document.querySelector<HTMLTextAreaElement>(
+      "textarea[aria-label='Markdown 正文']",
+    );
+    const container = previewScrollRef.current;
+    if (!textarea || !container || container.getClientRects().length === 0) return;
+    const signature = caretBlockSignature(textarea.value, textarea.selectionStart);
+    if (!signature) return;
+    const target = [...container.querySelectorAll<HTMLElement>(PREVIEW_BLOCK_SELECTOR)].find(
+      (node) => normalizedPreviewText(node.textContent ?? "").includes(signature),
+    );
+    if (!target) return;
+    followScrollRef.current = true;
+    container.scrollTop +=
+      target.getBoundingClientRect().top - container.getBoundingClientRect().top - 24;
+    // 程序滚动触发的 scroll 事件不要误判成用户手动滚动。
+    window.setTimeout(() => {
+      followScrollRef.current = false;
+    }, 120);
+  }
+
+  function togglePickMode() {
+    if (pickMode) {
+      setPickMode(false);
+      setPickHint("");
+      clearPickMarks();
+      return;
+    }
+    setPickMode(true);
+    setPickHint("点选预览里的元素，直接跳到对应设置");
+  }
+
+  /** 把样式面板打开到目标分组，并聚焦最相关的输入。 */
+  function focusStyleGroup(target: PickTarget) {
+    if (isMobileLayout()) switchMobileView("tokens");
+    if (window.matchMedia("(min-width: 1024px) and (max-width: 1279.98px)").matches) {
+      setStylesOpen(true);
+    }
+    if (window.matchMedia("(min-width: 1280px)").matches) {
+      setTokensCollapsed(false);
+    }
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const panel = document.getElementById("typeset-token-panel");
+        if (!panel) return;
+        const all = [...panel.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+          button.textContent?.includes("全部属性"),
+        );
+        if (all && all.getAttribute("aria-pressed") !== "true") all.click();
+        requestAnimationFrame(() => {
+          const details = panel.querySelector<HTMLDetailsElement>(
+            `[data-style-group="${target.group}"]`,
+          );
+          if (details) {
+            details.open = true;
+            details.scrollIntoView({ block: "nearest", behavior: "instant" });
+          }
+          const field = target.fieldLabel
+            ? (details?.querySelector<HTMLElement>(`[aria-label="${target.fieldLabel}"]`) ??
+              panel.querySelector<HTMLElement>(`[aria-label="${target.fieldLabel}"]`))
+            : details?.querySelector<HTMLElement>("input, select");
+          field?.scrollIntoView({ block: "center", behavior: "instant" });
+          field?.focus({ preventScroll: true });
+        });
+      });
+    });
+  }
+
+  function handlePreviewPick(event: React.MouseEvent<HTMLDivElement>) {
+    if (!pickMode) return;
+    const element = (event.target as HTMLElement).closest<HTMLElement>(PICKABLE_SELECTOR);
+    if (!element) return;
+    const target = pickTargetFor(element);
+    if (!target) {
+      setPickHint("这个元素暂时没有可调整的样式");
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    clearPickMarks();
+    element.setAttribute("data-picked", "true");
+    setPickHint(`已选中${target.label} · ${target.hint}`);
+    focusStyleGroup(target);
+  }
+
+  function handlePreviewHover(event: React.PointerEvent<HTMLDivElement>) {
+    if (!pickMode) return;
+    const element = (event.target as HTMLElement).closest<HTMLElement>(PICKABLE_SELECTOR);
+    const content = previewScrollRef.current;
+    if (!content) return;
+    content.querySelectorAll("[data-pick-hover]").forEach((node) => {
+      node.removeAttribute("data-pick-hover");
+    });
+    if (!element || element.hasAttribute("data-picked") || !pickTargetFor(element)) return;
+    element.setAttribute("data-pick-hover", "true");
+  }
+
+  useEffect(() => {
+    if (!pickMode) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setPickMode(false);
+      setPickHint("");
+      clearPickMarks();
+      pickToggleRef.current?.focus();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pickMode]);
 
   useEffect(() => {
     if (!isMobileLayout()) return;
@@ -499,11 +734,25 @@ export function TypesetWorkspace({
   }, [markdown, parsedTokens, previewParsed, originalParsed, compareOriginal]);
 
   const html = rendered.html;
+  const hasPreview = Boolean(html);
 
   // 排版值变化导致预览重排时，优先回到原段落，而不是让滚动位置随机漂移。
   useEffect(() => {
     restorePreviewAnchor();
   }, [html, restorePreviewAnchor]);
+
+  // 标注实际纸面宽度，而不是永远写死 390px。
+  useEffect(() => {
+    if (!hasPreview || typeof ResizeObserver === "undefined") return;
+    const paper = previewScrollRef.current?.querySelector<HTMLElement>("[data-preview-paper]");
+    if (!paper) return;
+    const observer = new ResizeObserver((entries) => {
+      const width = Math.round(entries[0]?.contentRect.width ?? 0);
+      if (width > 0) setPaperWidth(width);
+    });
+    observer.observe(paper);
+    return () => observer.disconnect();
+  }, [hasPreview]);
 
   const words = useMemo(() => countWords(markdown), [markdown]);
 
@@ -519,12 +768,34 @@ export function TypesetWorkspace({
             ? `已保存 ${formatClock(savedAt)}`
             : "自动保存";
 
-  function updateTokens(next: ThemeTokens) {
+  // 编辑区里的草稿去向：每条提示都对应真实的本机 / 云端状态。
+  const draftStatus = unavailable
+    ? "云端草稿不可用"
+    : conflict
+      ? "待选择版本"
+      : localSaveFailed
+        ? "本机保存失败"
+        : saveState === "saving"
+          ? "正在保存…"
+          : saveState === "error"
+            ? "保存失败"
+            : user
+              ? dirtyMarkdown
+                ? "已保存到本机，等待同步"
+                : saveState === "saved" || initialDraft
+                  ? "已同步到云端"
+                  : "草稿已保存在本机"
+              : "草稿已保存在本机";
+
+  function updateTokens(
+    next: ThemeTokens,
+    options?: { forceHistory?: boolean },
+  ) {
     if (stableStringify(next) === stableStringify(tokens)) return;
     // 先记住当前段落，等预览重排后按段落恢复，而不是留在随机滚动位置。
     capturePreviewAnchor();
     const now = Date.now();
-    const coalesce = now - lastTokensChangeAt.current < 600;
+    const coalesce = !options?.forceHistory && now - lastTokensChangeAt.current < 600;
     lastTokensChangeAt.current = now;
     setHistory((previous) =>
       coalesce
@@ -932,6 +1203,21 @@ export function TypesetWorkspace({
             </button>
           ) : null}
 
+          <button
+            ref={pickToggleRef}
+            type="button"
+            onClick={togglePickMode}
+            aria-pressed={pickMode}
+            title="在预览中点选元素，直接跳到对应样式设置"
+            className={`inline-flex h-9 shrink-0 items-center border px-2 text-[11px] transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+              pickMode
+                ? "border-rule bg-foreground font-medium text-background"
+                : "border-line text-muted hover:border-rule hover:text-foreground"
+            }`}
+          >
+            {pickMode ? "退出点选" : "点选样式"}
+          </button>
+
           {/* 复制是全局主操作，始终放在顶栏；移动端顶栏会自然换行 */}
           <ClipboardButton html={html} compact />
 
@@ -1015,6 +1301,9 @@ export function TypesetWorkspace({
             value={markdown}
             readOnly={!ready || switching || conflict}
             onChange={(event) => changeMarkdown(event.target.value)}
+            onSelect={() => followCaretIntoPreview()}
+            onKeyUp={() => followCaretIntoPreview()}
+            onClick={() => followCaretIntoPreview()}
             spellCheck={false}
             aria-label="Markdown 正文"
             className="typeset-editor min-h-[340px] w-full flex-1 resize-none bg-card p-4 font-mono text-[13px] leading-6 outline-none transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent lg:min-h-0"
@@ -1048,11 +1337,57 @@ export function TypesetWorkspace({
                 撤销
               </button>
             ) : null}
-            {restored ? (
-              <span className="ml-auto text-[11px] text-muted">
-                已恢复本地草稿
-              </span>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !followPreview;
+                setFollowPreview(next);
+                setFollowPaused(false);
+                if (next) requestAnimationFrame(() => followCaretIntoPreview(true));
+              }}
+              aria-pressed={followPreview}
+              title="编辑时让预览跟随当前段落；手动滚动预览会暂停"
+              className={`hidden min-h-9 items-center border px-3 text-xs transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent lg:inline-flex ${
+                followPreview
+                  ? "border-rule bg-foreground text-background"
+                  : "border-line text-ink-soft hover:border-rule hover:text-foreground"
+              }`}
+            >
+              {followPreview ? (followPaused ? "跟随已暂停" : "跟随编辑中") : "预览跟随"}
+            </button>
+            {followPreview && followPaused ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setFollowPaused(false);
+                  requestAnimationFrame(() => followCaretIntoPreview(true));
+                }}
+                className="inline-flex min-h-9 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                回到编辑位置
+              </button>
             ) : null}
+            <span
+              role="status"
+              aria-live="polite"
+              className={`ml-auto text-[11px] ${
+                localSaveFailed || saveState === "error" ? "text-red-600" : "text-muted"
+              }`}
+            >
+              {draftStatus}
+              {restored && !dirtyMarkdown ? (
+                <span className="ml-1 text-muted">· 已恢复本地草稿</span>
+              ) : null}
+              {saveState === "error" && user ? (
+                <button
+                  type="button"
+                  onClick={() => void persistDraft()}
+                  className="ml-2 underline underline-offset-4"
+                >
+                  重试
+                </button>
+              ) : null}
+            </span>
           </div>
 
           {rendered.error ? (
@@ -1070,15 +1405,6 @@ export function TypesetWorkspace({
               className="shrink-0 border-t border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700"
             >
               草稿保存失败：{draftError}
-              {user ? (
-                <button
-                  type="button"
-                  onClick={() => void persistDraft()}
-                  className="ml-2 underline underline-offset-4"
-                >
-                  重试
-                </button>
-              ) : null}
             </p>
           ) : null}
         </div>
@@ -1113,13 +1439,38 @@ export function TypesetWorkspace({
           }`}
         >
           <div className="relative min-h-0 flex-1">
+            {pickHint ? (
+              <p
+                role="status"
+                className="pointer-events-none absolute left-3 top-2 z-10 max-w-[calc(100%-5.5rem)] border border-[#dcc3a0] bg-background/90 px-2 py-1 text-[11px] leading-4 text-[#8a6423]"
+              >
+                {pickHint}
+              </p>
+            ) : null}
             <span
-              aria-label="预览纸面宽度 390px"
+              aria-label={`预览纸面宽度 ${paperWidth}px`}
+              title="公众号正文参考宽度上限 390px，这里标注当前纸面实测宽度"
               className="pointer-events-none absolute right-3 top-2 z-10 border border-line bg-background/85 px-1.5 py-0.5 font-mono text-[10px] text-muted"
             >
-              390px
+              {paperWidth}px
             </span>
-            <div ref={previewScrollRef} className="h-full overflow-y-auto bg-[#e8e3d7] p-4">
+            <div
+              ref={previewScrollRef}
+              onClickCapture={handlePreviewPick}
+              onPointerOver={handlePreviewHover}
+              onScroll={() => {
+                if (!followPreview || followScrollRef.current) return;
+                setFollowPaused(true);
+              }}
+              onPointerLeave={() => {
+                previewScrollRef.current
+                  ?.querySelectorAll("[data-pick-hover]")
+                  .forEach((node) => node.removeAttribute("data-pick-hover"));
+              }}
+              className={`h-full overflow-y-auto bg-[#e8e3d7] p-4 ${
+                pickMode ? "typeset-pick" : ""
+              }`}
+            >
               {rendered.error ? (
                 <p
                   role="alert"
@@ -1193,6 +1544,7 @@ export function TypesetWorkspace({
           <div className="min-h-0 flex-1 overflow-y-auto">
             <TokenEditor
               tokens={tokens}
+              baseTokens={baseTokens}
               onChange={updateTokens}
               onResetGroup={resetGroup}
               changedGroups={changedGroups}

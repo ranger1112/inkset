@@ -150,6 +150,21 @@
   padding-right: 20px !important;
 }
 
+/* 点选样式：悬停细轮廓、选中实线轮廓，都只存在于工作台预览。 */
+.typeset-pick .theme-preview-content {
+  cursor: crosshair;
+}
+
+.typeset-pick .theme-preview-content [data-pick-hover] {
+  outline: 1px dashed rgba(217, 68, 38, 0.55);
+  outline-offset: 2px;
+}
+
+.typeset-pick .theme-preview-content [data-picked] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /*
  * 编辑器光标：系统 I-beam 在纯白编辑区上容易看丢。
  * 用带白色描边的深色 I-beam，保证浅色/深色背景都看得见；
