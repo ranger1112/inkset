@@ -213,6 +213,25 @@ export function useColumnResize(containerRef: React.RefObject<HTMLDivElement | n
     };
   }, [persist, releaseDragStyles]);
 
+  // 最后一道保险：任何不在拖拽中的指针移动/按下，都把残留的全局光标清掉。
+  // 这样即使某个浏览器漏发了 pointerup/lostpointercapture，鼠标进入编辑区
+  // 也不会继续顶着 col-resize 或 user-select: none。
+  useEffect(() => {
+    function healStuckStyles() {
+      if (dragRef.current) return;
+      if (document.body.style.cursor || document.body.style.userSelect) {
+        releaseDragStyles();
+      }
+    }
+
+    window.addEventListener("pointermove", healStuckStyles, { passive: true });
+    window.addEventListener("pointerdown", healStuckStyles, true);
+    return () => {
+      window.removeEventListener("pointermove", healStuckStyles);
+      window.removeEventListener("pointerdown", healStuckStyles, true);
+    };
+  }, [releaseDragStyles]);
+
   const reset = useCallback(() => {
     setWidths(DEFAULT_WIDTHS);
     persist(DEFAULT_WIDTHS);
