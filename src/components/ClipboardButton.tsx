@@ -16,12 +16,15 @@ export function ClipboardButton({
   disabled = false,
   compact = false,
   className = "",
+  label,
 }: {
   html: string;
   disabled?: boolean;
   /** 顶栏用的紧凑尺寸；移动端主按钮仍用默认尺寸。 */
   compact?: boolean;
   className?: string;
+  /** 空闲态文案；长文末尾用「复制全文」和顶栏区分。 */
+  label?: string;
 }) {
   const [state, setState] = useState<keyof typeof labels>("idle");
   const [conversion, setConversion] = useState("");
@@ -43,7 +46,11 @@ export function ClipboardButton({
   }
 
   const text =
-    state === "converted" ? `已复制 · ${conversion}` : labels[state];
+    state === "converted"
+      ? `已复制 · ${conversion}`
+      : state === "idle" && label
+        ? label
+        : labels[state];
 
   return (
     <button
