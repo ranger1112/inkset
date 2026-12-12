@@ -38,6 +38,7 @@ function variantStorageKey(slug: string) {
 }
 
 type MobileView = "editor" | "preview" | "tokens";
+type PreviewWidth = "auto" | 360 | 390 | 430;
 
 type TokenHistory = {
   past: ThemeTokens[];
@@ -343,6 +344,12 @@ export function TypesetWorkspace({
   // xl 以上三栏常驻，但允许把第三栏收起来给正文/预览让位。
   const [tokensCollapsed, setTokensCollapsed] = useState(false);
   const [compareOriginal, setCompareOriginal] = useState(false);
+  // 触屏 / 键盘用的常驻对比；和桌面「按住看原样」共用同一套渲染。
+  const [compareLocked, setCompareLocked] = useState(false);
+  const compareActive = compareOriginal || compareLocked;
+  // 固定排版宽度：按选定宽度换行，空间不足时等比缩小显示。
+  const [previewWidth, setPreviewWidth] = useState<PreviewWidth>("auto");
+  const [previewAvailable, setPreviewAvailable] = useState(0);
   // 预览点选模式：点中元素后只展开对应的样式分组。
   const [pickMode, setPickMode] = useState(false);
   const [pickHint, setPickHint] = useState("");
@@ -686,8 +693,8 @@ export function TypesetWorkspace({
     [theme.tokens],
   );
   const rendered = useMemo(() => {
-    // 按住「看原样」时直接用基准 tokens 渲染，松开立刻回到当前微调。
-    if (compareOriginal) {
+    // 按住「看原样」或常驻对比时直接用基准 tokens 渲染，退出后回到当前微调。
+    if (compareActive) {
       if (!originalParsed.success) {
         return { html: "", error: "原始主题样式不可用" };
       }
@@ -731,15 +738,42 @@ export function TypesetWorkspace({
         error: error instanceof Error ? error.message : "渲染失败",
       };
     }
-  }, [markdown, parsedTokens, previewParsed, originalParsed, compareOriginal]);
+  }, [markdown, parsedTokens, previewParsed, originalParsed, compareActive]);
 
   const html = rendered.html;
   const hasPreview = Boolean(html);
+  const fixedPreviewWidth = previewWidth === "auto" ? null : previewWidth;
+  const previewScale =
+    fixedPreviewWidth && previewAvailable > 0
+      ? Math.min(1, previewAvailable / fixedPreviewWidth)
+      : 1;
+  const previewSizeLabel = fixedPreviewWidth
+    ? `${fixedPreviewWidth}px${
+        previewScale < 0.995 ? ` · 显示 ${Math.round(previewScale * 100)}%` : ""
+      }`
+    : `${paperWidth}px`;
 
   // 排版值变化导致预览重排时，优先回到原段落，而不是让滚动位置随机漂移。
   useEffect(() => {
     restorePreviewAnchor();
   }, [html, restorePreviewAnchor]);
+
+  // 可用的纸面宽度：固定宽度模式下用它计算等比缩放。
+  useEffect(() => {
+    const node = previewScrollRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const width = Math.round(entries[0]?.contentRect.width ?? 0);
+      if (width > 0) setPreviewAvailable(width);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  // 切换宽度或可用空间变化后，仍回到正在阅读的段落。
+  useEffect(() => {
+    restorePreviewAnchor();
+  }, [previewWidth, previewAvailable, restorePreviewAnchor]);
 
   // 标注实际纸面宽度，而不是永远写死 390px。
   useEffect(() => {
@@ -1218,6 +1252,24 @@ export function TypesetWorkspace({
             {pickMode ? "退出点选" : "点选样式"}
           </button>
 
+          <button
+            type="button"
+            disabled={!dirty}
+            onClick={() => {
+              capturePreviewAnchor();
+              setCompareLocked((locked) => !locked);
+            }}
+            aria-pressed={compareLocked}
+            title="常驻对比主题原始样式，适合触屏和键盘"
+            className={`inline-flex h-9 shrink-0 items-center border px-2 text-[11px] transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40 ${
+              compareLocked
+                ? "border-rule bg-foreground font-medium text-background"
+                : "border-line text-muted hover:border-rule hover:text-foreground"
+            }`}
+          >
+            {compareLocked ? "退出对比" : "对比原样"}
+          </button>
+
           {/* 复制是全局主操作，始终放在顶栏；移动端顶栏会自然换行 */}
           <ClipboardButton html={html} compact />
 
@@ -1447,13 +1499,37 @@ export function TypesetWorkspace({
                 {pickHint}
               </p>
             ) : null}
-            <span
-              aria-label={`预览纸面宽度 ${paperWidth}px`}
-              title="公众号正文参考宽度上限 390px，这里标注当前纸面实测宽度"
-              className="pointer-events-none absolute right-3 top-2 z-10 border border-line bg-background/85 px-1.5 py-0.5 font-mono text-[10px] text-muted"
-            >
-              {paperWidth}px
-            </span>
+            {compareActive ? (
+              <span className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 border border-rule bg-background/90 px-2 py-0.5 text-[10px] font-medium text-foreground">
+                主题原样
+              </span>
+            ) : null}
+            <div className="absolute right-3 top-2 z-10 flex items-center gap-1">
+              <select
+                aria-label="预览宽度"
+                value={previewWidth}
+                onChange={(event) => {
+                  capturePreviewAnchor();
+                  const value = event.target.value;
+                  setPreviewWidth(
+                    value === "auto" ? "auto" : (Number(value) as 360 | 390 | 430),
+                  );
+                }}
+                className="h-6 border border-line bg-background/90 px-1 font-mono text-[10px] text-muted outline-none focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                <option value="auto">自适应</option>
+                <option value="360">360px</option>
+                <option value="390">390px</option>
+                <option value="430">430px</option>
+              </select>
+              <span
+                aria-label={`预览纸面宽度 ${previewSizeLabel}`}
+                title="公众号正文参考宽度上限 390px；固定宽度时按选定宽度换行，空间不足再等比缩小"
+                className="pointer-events-none border border-line bg-background/85 px-1.5 py-0.5 font-mono text-[10px] text-muted"
+              >
+                {previewSizeLabel}
+              </span>
+            </div>
             <div
               ref={previewScrollRef}
               onClickCapture={handlePreviewPick}
@@ -1481,7 +1557,11 @@ export function TypesetWorkspace({
               ) : null}
               {html ? (
                 <>
-                  <ThemePreview html={html} />
+                  <ThemePreview
+                    html={html}
+                    width={fixedPreviewWidth ?? undefined}
+                    zoom={previewScale}
+                  />
                   {/* 长文末尾的就近复制入口；位于正文之后，不遮最后一行 */}
                   <div data-preview-copy className="mx-auto mt-4 w-full max-w-[390px] pb-2">
                     <ClipboardButton html={html} label="复制全文" className="w-full" />
