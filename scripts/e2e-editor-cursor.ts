@@ -16,6 +16,7 @@ assert.ok(executablePath, "请通过 CHROME_PATH 指定 Chrome");
 
 async function main() {
   const browser = await puppeteer.launch({ executablePath, headless: true });
+  try {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   try {
@@ -87,7 +88,113 @@ async function main() {
     console.log("PASS 编辑区可见 I-beam、朱砂插入符、聚焦内描边、残留光标自愈");
   } finally {
     await context.close();
+  }
+
+  await checkMobileScrollAndCopy(browser);
+  } finally {
     await browser.close();
+  }
+}
+
+/** F04：长文在预览/样式间往返要保住位置，文末复制不需要滚回顶部。 */
+async function checkMobileScrollAndCopy(browser: import("puppeteer-core").Browser) {
+  const context = await browser.createBrowserContext();
+  try {
+    await context.overridePermissions(new URL(base).origin, [
+      "clipboard-read",
+      "clipboard-write",
+      "clipboard-sanitized-write",
+    ]);
+    const page = await context.newPage();
+    await page.setViewport({ width: 390, height: 844 });
+    const markdown = Array.from(
+      { length: 90 },
+      (_, index) =>
+        `## 第 ${index + 1} 段\n\n这是用于测试长文滚动位置的第 ${index + 1} 段正文，内容足够长，确保切换视图后段落位置仍然可以定位。`,
+    ).join("\n\n");
+    await page.goto(`${base}/typeset/vermilion-seal`, { waitUntil: "load" });
+    await page.waitForFunction(
+      () => document.querySelector("textarea[aria-label='Markdown 正文']") !== null,
+    );
+    // 长文本用原生 setter + input 事件，确保 React 的受控 textarea 收到变更。
+    await page.$eval(
+      "textarea[aria-label='Markdown 正文']",
+      (element, text) => {
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value",
+        )?.set;
+        setter?.call(element, text);
+        element.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+      markdown,
+    );
+    await page.waitForFunction(() =>
+      localStorage.getItem("inkset:draft")?.includes("第 90 段"),
+    );
+
+    await page.locator("nav[aria-label='排版视图'] button::-p-text(预览)").click();
+    await page.waitForFunction(() =>
+      document.querySelector(".theme-preview-content section") !== null,
+    );
+    await page.evaluate(() => window.scrollTo(0, 1200));
+    const before = await page.evaluate(() => ({
+      y: window.scrollY,
+      anchor:
+        [...document.querySelectorAll<HTMLElement>(".theme-preview-content section > *")]
+          .find((element) => element.getBoundingClientRect().bottom > 0)
+          ?.textContent?.slice(0, 24) ?? "",
+    }));
+    assert.ok(before.y > 1000, `长文应能滚到 1200px，实际 ${before.y}`);
+
+    const readView = () =>
+      page.evaluate(() => ({
+        y: window.scrollY,
+        anchor:
+          [...document.querySelectorAll<HTMLElement>(".theme-preview-content section > *")]
+            .find((element) => element.getBoundingClientRect().bottom > 0)
+            ?.textContent?.slice(0, 24) ?? "",
+      }));
+
+    // 不排版、只切视图：滚动位置应基本原样回来
+    await page.locator("nav[aria-label='排版视图'] button::-p-text(样式)").click();
+    await page.locator("nav[aria-label='排版视图'] button::-p-text(预览)").click();
+    await page.waitForFunction(() => window.scrollY > 1000, { timeout: 5000 });
+    const same = await readView();
+    assert.ok(
+      Math.abs(same.y - before.y) < 120,
+      `往返预览后应回到原位置，实际 ${before.y} → ${same.y}`,
+    );
+    assert.equal(same.anchor, before.anchor, "普通视图切换应回到原段落");
+
+    // 调整字号后重排：允许像素位置变化，但必须还停在原段落
+    await page.locator("nav[aria-label='排版视图'] button::-p-text(样式)").click();
+    await page.locator("input[aria-label='字号']").fill("20");
+    await page.keyboard.press("Tab");
+    await page.locator("nav[aria-label='排版视图'] button::-p-text(预览)").click();
+    await page.waitForFunction(() => window.scrollY > 600, { timeout: 5000 });
+    const reflowed = await readView();
+    assert.equal(reflowed.anchor, before.anchor, "调整字号后应回到原段落");
+
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const copy = "[data-preview-copy] button";
+    const box = await page.$eval(copy, (element) => {
+      const rect = element.getBoundingClientRect();
+      return { y: rect.y, height: rect.height };
+    });
+    assert.ok(
+      box.y > 0 && box.y < 844 && box.height > 0,
+      `长文末尾复制按钮应在视口内，实际 ${JSON.stringify(box)}`,
+    );
+    await page.locator(copy).click();
+    await page.waitForFunction(
+      (selector) => document.querySelector(selector)?.textContent?.includes("已复制"),
+      {},
+      copy,
+    );
+    console.log("PASS 长文预览往返保持段落位置，文末复制可达");
+  } finally {
+    await context.close();
   }
 }
 

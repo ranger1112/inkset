@@ -65,51 +65,105 @@ async function checkDesktop(browser: Browser) {
       () => getComputedStyle(document.querySelector("#typeset-token-panel")!).display === "flex",
     );
     assert.equal(await columns(page), 5, "重新展开应恢复三栏");
+
+    // 分隔线键盘调宽：方向键改变宽度，读屏能拿到当前值和范围
+    const separator = '[role="separator"][aria-label="调整预览栏宽度"]';
+    await page.focus(separator);
+    const before = await page.$eval(separator, (element) =>
+      Number(element.getAttribute("aria-valuenow")),
+    );
+    assert.ok(Number.isFinite(before) && before > 0, "分隔线应暴露当前宽度");
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForFunction(
+      (selector, value) =>
+        Number(document.querySelector(selector)?.getAttribute("aria-valuenow")) > value,
+      {},
+      separator,
+      before,
+    );
+    const widened = await page.$eval(separator, (element) =>
+      Number(element.getAttribute("aria-valuenow")),
+    );
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(
+      (selector, value) =>
+        Number(document.querySelector(selector)?.getAttribute("aria-valuenow")) < value,
+      {},
+      separator,
+      widened,
+    );
   } finally {
     await close(context, page);
   }
-  console.log("PASS 宽屏：站头已合并，三栏可收起/展开");
+  console.log("PASS 宽屏：站头已合并，三栏可收起/展开，分隔线可用方向键调宽");
+}
+
+async function horizontalOverflow(page: Page) {
+  return page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
 }
 
 async function checkMedium(browser: Browser) {
-  const { context, page } = await open(browser, 1150, 900);
-  try {
-    assert.equal(await columns(page), 3, "1150px 应为编辑 + 预览两栏");
-    const panel = await page.$eval("#typeset-token-panel", (element) => ({
-      position: getComputedStyle(element).position,
-      visibility: getComputedStyle(element).visibility,
-    }));
-    assert.deepEqual(panel, { position: "absolute", visibility: "hidden" });
+  for (const width of [1024, 1100, 1200, 1279]) {
+    const { context, page } = await open(browser, width, 900);
+    try {
+      assert.equal(await columns(page), 3, `${width}px 应为编辑 + 预览两栏`);
+      const panel = await page.$eval("#typeset-token-panel", (element) => ({
+        position: getComputedStyle(element).position,
+        display: getComputedStyle(element).display,
+      }));
+      assert.deepEqual(panel, { position: "absolute", display: "none" });
 
-    const editorHeight = await page.$eval(
-      "textarea[aria-label='Markdown 正文']",
-      (element) => element.getBoundingClientRect().height,
-    );
-    assert.ok(editorHeight > 300, `编辑框不应被压扁，实际 ${editorHeight}`);
+      const closedOverflow = await horizontalOverflow(page);
+      assert.ok(
+        closedOverflow <= 1,
+        `${width}px 关闭抽屉后不应横向滚动，实际溢出 ${closedOverflow}px`,
+      );
+      const editorLeft = await page.$eval(
+        "textarea[aria-label='Markdown 正文']",
+        (element) => element.getBoundingClientRect().left,
+      );
+      assert.ok(editorLeft >= 0, `${width}px 编辑区不应被推出屏幕，实际 left=${editorLeft}`);
 
-    await page.locator("button[aria-controls='typeset-token-panel']:not([aria-label])").click();
-    await page.waitForFunction(
-      () => getComputedStyle(document.querySelector("#typeset-token-panel")!).visibility === "visible",
-    );
-    const drawer = await page.$eval("#typeset-token-panel", (element) => {
-      const rect = element.getBoundingClientRect();
-      const grid = document.querySelector(".typeset-grid")!.getBoundingClientRect();
-      return { top: rect.top, gridTop: grid.top };
-    });
-    assert.ok(Math.abs(drawer.top - drawer.gridTop) < 1, "抽屉应从内容区顶部开始，不能盖住顶栏");
-    assert.ok(
-      (await page.evaluate(() => document.body.innerText)).includes("返回画廊"),
-      "抽屉打开时顶栏仍应可见",
-    );
+      const editorHeight = await page.$eval(
+        "textarea[aria-label='Markdown 正文']",
+        (element) => element.getBoundingClientRect().height,
+      );
+      assert.ok(editorHeight > 300, `编辑框不应被压扁，实际 ${editorHeight}`);
 
-    await page.locator("button[aria-label='关闭样式抽屉']").click();
-    await page.waitForFunction(
-      () => getComputedStyle(document.querySelector("#typeset-token-panel")!).visibility === "hidden",
-    );
-  } finally {
-    await close(context, page);
+      await page.locator("button[aria-controls='typeset-token-panel']:not([aria-label])").click();
+      await page.waitForFunction(
+        () => getComputedStyle(document.querySelector("#typeset-token-panel")!).display === "flex",
+      );
+      const drawer = await page.$eval("#typeset-token-panel", (element) => {
+        const rect = element.getBoundingClientRect();
+        const grid = document.querySelector(".typeset-grid")!.getBoundingClientRect();
+        return { top: rect.top, gridTop: grid.top };
+      });
+      assert.ok(Math.abs(drawer.top - drawer.gridTop) < 1, "抽屉应从内容区顶部开始，不能盖住顶栏");
+      assert.ok(
+        (await page.evaluate(() => document.body.innerText)).includes("返回画廊"),
+        "抽屉打开时顶栏仍应可见",
+      );
+      const openOverflow = await horizontalOverflow(page);
+      assert.ok(
+        openOverflow <= 1,
+        `${width}px 打开抽屉后也不应横向滚动，实际溢出 ${openOverflow}px`,
+      );
+
+      await page.locator("button[aria-label='关闭样式抽屉']").click();
+      await page.waitForFunction(
+        () => getComputedStyle(document.querySelector("#typeset-token-panel")!).display === "none",
+      );
+      assert.ok((await horizontalOverflow(page)) <= 1, "关闭抽屉后横向溢出应消失");
+      await page.evaluate(() => window.scrollTo(500, 0));
+      assert.equal(await page.evaluate(() => window.scrollX), 0, "横向滚动不应移走编辑区");
+    } finally {
+      await close(context, page);
+    }
   }
-  console.log("PASS 中等宽度：两栏 + 样式抽屉，顶栏不被遮挡");
+  console.log("PASS 中等宽度：1024/1100/1200/1279px 抽屉开关均无横向溢出");
 }
 
 async function checkMobile(browser: Browser) {
@@ -132,6 +186,32 @@ async function checkMobile(browser: Browser) {
     assert.equal(await display(page, "[data-typeset-panel='editor']"), "none");
     await page.locator("nav[aria-label='排版视图'] button::-p-text(样式)").click();
     assert.equal(await display(page, "[data-typeset-panel='tokens']"), "flex");
+
+    // F03：手机样式视图里撤销/重做必须常驻可见，分组重置也能撤回来
+    await page.locator("input[aria-label='字号']").fill("22");
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("input[aria-label='字号']") as HTMLInputElement)?.value === "22",
+    );
+    await page.locator("button[aria-label='重置正文']").click();
+    await page.waitForFunction(() => document.body.innerText.includes("已重置正文"));
+    const undoBox = await page.$eval("[data-mobile-undo]", (element) => {
+      const rect = element.getBoundingClientRect();
+      return { width: rect.width, height: rect.height };
+    });
+    assert.ok(undoBox.width > 0 && undoBox.height > 0, "360px 下撤销按钮应可见");
+    await page.locator("[data-mobile-undo]").click();
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("input[aria-label='字号']") as HTMLInputElement)?.value === "22",
+      { timeout: 5000 },
+    );
+    await page.locator("[data-mobile-redo]").click();
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("input[aria-label='字号']") as HTMLInputElement)?.value !== "22",
+    );
 
     const text = await page.evaluate(() => document.body.innerText);
     for (const removed of ["MARKDOWN", "实样预览", "主题细节"]) {
@@ -162,6 +242,23 @@ async function checkHomeHeader(browser: Browser) {
       "搜索、标签和排序应合并到同一张筛选卡",
     );
     assert.notEqual(filter.border, "0px", "筛选卡应有统一边框");
+
+    // F07：搜索框有稳定名称，键盘焦点可见
+    const label = await page.$eval(
+      "label[for='theme-search']",
+      (element) => element.textContent?.trim() ?? "",
+    );
+    assert.ok(label.includes("搜索"), "搜索框应有关联的 label");
+    await page.focus("#theme-search");
+    const focus = await page.$eval("#theme-search", (element) => {
+      const style = getComputedStyle(element);
+      return { width: style.outlineWidth, style: style.outlineStyle };
+    });
+    assert.ok(
+      focus.style !== "none" && Number.parseFloat(focus.width) > 0,
+      `搜索框聚焦后应有可见描边，实际 ${focus.style} ${focus.width}`,
+    );
+
     const firstCardTop = await page.$eval("main article", (element) => {
       const rect = element.getBoundingClientRect();
       return rect.top + window.scrollY;

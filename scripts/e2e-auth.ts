@@ -50,15 +50,21 @@ async function main() {
 
   // ── 1. 注册 ──
   const email = `e2e+${stamp}@example.com`;
+  const nextPath = "/typeset/vermilion-seal?local=0123456789abcdef0123456789abcdef";
   const register = await fetch(`${BASE}/api/auth/register`, {
     method: "POST",
     headers: { "content-type": "application/json", ...ipHeaders },
-    body: JSON.stringify({ email, name: "E2E 用户", password }),
+    body: JSON.stringify({ email, name: "E2E 用户", password, next: nextPath }),
   });
   const registered = await json(register);
   check("注册 201", register.status === 201, { status: register.status, body: registered });
   check("注册后未建立会话", !cookieValue(register, "inkset_session"), cookieFrom(register));
   check("返回调试验证链接", typeof registered.devVerifyUrl === "string", registered);
+  check(
+    "验证链接带回程参数",
+    new URL(registered.devVerifyUrl).searchParams.get("next") === nextPath,
+    registered.devVerifyUrl,
+  );
 
   const userRow = await prisma.user.findUnique({
     where: { email },
@@ -216,11 +222,16 @@ async function main() {
   const forgotExisting = await fetch(`${BASE}/api/auth/forgot-password`, {
     method: "POST",
     headers: { "content-type": "application/json", ...ipHeaders },
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email, next: nextPath }),
   });
   const forgotBody = await json(forgotExisting);
   check("找回密码 200", forgotExisting.status === 200, forgotExisting.status);
   check("返回调试重置链接", typeof forgotBody.devResetUrl === "string", forgotBody);
+  check(
+    "重置链接带回程参数",
+    new URL(forgotBody.devResetUrl).searchParams.get("next") === nextPath,
+    forgotBody.devResetUrl,
+  );
 
   const forgotMissing = await fetch(`${BASE}/api/auth/forgot-password`, {
     method: "POST",

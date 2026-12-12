@@ -7,6 +7,7 @@ import { hashPassword } from "../src/lib/auth/password";
 
 const base = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 const marker = "登录交接测试XYZ";
+const topMarker = "顶栏登录测试XYZ";
 const executablePath = [
   process.env.CHROME_PATH,
   "/usr/bin/google-chrome",
@@ -74,6 +75,13 @@ async function main() {
         "email",
         "登录弹窗打开后焦点应落在邮箱输入框",
       );
+      for (const selector of ["a[href^='/register']", "a[href^='/forgot-password']"]) {
+        const href = await page.$eval(
+          `[role='dialog'][aria-label='登录'] ${selector}`,
+          (element) => element.getAttribute("href") ?? "",
+        );
+        assert.ok(href.includes("next="), `登录弹窗的 ${selector} 应携带回程参数`);
+      }
 
       await page.keyboard.press("Escape");
       await page.waitForFunction(
@@ -117,7 +125,6 @@ async function main() {
       await page.locator("[role='dialog'][aria-label='保存风格'] button::-p-text(取消)").click();
       await page.waitForFunction(
         () => new URL(location.href).searchParams.has("draft"),
-        {},
         { timeout: 15000 },
       );
       const draft = await prisma.articleDraft.findFirst({
@@ -129,6 +136,120 @@ async function main() {
       console.log("PASS 登录弹窗焦点、正文交接恢复、微调保留、保存动作自动续上");
     } finally {
       await context.close().catch(() => undefined);
+    }
+
+    // 顶栏登录：不带保存意图，也要把正文与微调带回原文档
+    const topContext = await browser.createBrowserContext();
+    try {
+      const page = await topContext.newPage();
+      await page.evaluateOnNewDocument(() => {
+        try {
+          if (!sessionStorage.getItem("e2e-top-login-fixture")) {
+            localStorage.clear();
+            sessionStorage.setItem("e2e-top-login-fixture", "1");
+          }
+        } catch {
+          // about:blank 等无源文档忽略
+        }
+      });
+      await page.setViewport({ width: 1500, height: 1000 });
+      await page.goto(`${base}/typeset/vermilion-seal`, { waitUntil: "load" });
+      await page.waitForFunction(
+        () => document.querySelector("textarea[aria-label='Markdown 正文']") !== null,
+      );
+      await page.locator("textarea[aria-label='Markdown 正文']").fill(
+        `# ${topMarker}\n\n顶栏登录也要把这篇正文带回来。`,
+      );
+      await page.locator("input[aria-label='字号']").fill("21");
+      await page.keyboard.press("Tab");
+      await page.waitForFunction(
+        (text) => localStorage.getItem("inkset:draft")?.includes(text),
+        {},
+        topMarker,
+      );
+      const loginLink = ".typeset-shell a[aria-label='登录']";
+      await page.waitForFunction((selector) => {
+        const href = document.querySelector(selector)?.getAttribute("href") ?? "";
+        return decodeURIComponent(href).includes("local=");
+      }, {}, loginLink);
+
+      await page.locator(loginLink).click();
+      await page.waitForFunction(() => location.pathname === "/login");
+      const next = await page.evaluate(
+        () => new URL(location.href).searchParams.get("next") ?? "",
+      );
+      assert.ok(next.startsWith("/typeset/vermilion-seal"), "登录页应带回原文档");
+      assert.ok(next.includes("local="), "回程应带上未登录文档 id");
+
+      await page.locator("input[type='email']").fill(email);
+      await page.locator("input[type='password']").fill(password);
+      await page.locator("button[type='submit']").click();
+      await page.waitForFunction(() => location.pathname === "/typeset/vermilion-seal", {
+        timeout: 20000,
+      });
+      await page.waitForFunction(
+        (text) =>
+          document
+            .querySelector<HTMLTextAreaElement>("textarea[aria-label='Markdown 正文']")
+            ?.value.includes(text),
+        {},
+        topMarker,
+      );
+      await page.waitForFunction(
+        () =>
+          (document.querySelector("input[aria-label='字号']") as HTMLInputElement)?.value === "21",
+      );
+      assert.equal(
+        await page.evaluate(() =>
+          Boolean(document.querySelector("[role='dialog'][aria-label='保存风格']")),
+        ),
+        false,
+        "普通顶栏登录不应触发保存弹窗",
+      );
+      console.log("PASS 顶栏登录携带正文与微调回程，且不触发保存");
+    } finally {
+      await topContext.close().catch(() => undefined);
+    }
+
+    // 找回密码回程：重置邮件链接里带 next，重置成功后回到原文档
+    const resetContext = await browser.createBrowserContext();
+    try {
+      const page = await resetContext.newPage();
+      await page.setViewport({ width: 1500, height: 1000 });
+      const returnPath = `/typeset/paper-minimal?local=${"b".repeat(32)}`;
+      await page.goto(
+        `${base}/forgot-password?next=${encodeURIComponent(returnPath)}`,
+        { waitUntil: "load" },
+      );
+      await page.locator("input[type='email']").fill(email);
+      await page.locator("button[type='submit']").click();
+      await page.waitForSelector("a[href*='/reset-password']", { timeout: 15000 });
+      await page.locator("a::-p-text(开发模式：直接打开重置链接)").click();
+      await page.waitForFunction(() => location.pathname === "/reset-password");
+      assert.equal(
+        await page.evaluate(
+          () => new URL(location.href).searchParams.get("next"),
+        ),
+        returnPath,
+        "重置页应保留回程参数",
+      );
+
+      const newPassword = `${password}-reset`;
+      const passwordFields = await page.$$("input[type='password']");
+      assert.equal(passwordFields.length, 2, "重置页应有两个密码输入框");
+      await passwordFields[0].focus();
+      await page.keyboard.type(newPassword);
+      await passwordFields[1].focus();
+      await page.keyboard.type(newPassword);
+      await page.locator("button[type='submit']").click();
+      await page.waitForFunction(
+        (path) => location.pathname === new URL(path, location.origin).pathname,
+        { timeout: 20000 },
+        returnPath,
+      );
+      console.log("PASS 找回密码邮件带回程，重置后回到原文档");
+    } finally {
+      await resetContext.close().catch(() => undefined);
     }
   } finally {
     if (ownerId) await prisma.user.delete({ where: { id: ownerId } });

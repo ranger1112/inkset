@@ -152,7 +152,112 @@ async function main() {
       "正文分组重置不应影响标题组",
     );
 
-    console.log("PASS 换主题保留正文、每主题独立微调、非法颜色保留预览、分组重置与最近颜色");
+    // F05：粘贴带首尾空格的颜色，字段、最近颜色、预览和刷新后必须一致
+    const colorInput = "input[aria-label='文字颜色色值']";
+    await page.locator(colorInput).fill(" #223344 ");
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(
+      (selector) =>
+        (document.querySelector(selector) as HTMLInputElement)?.value === "#223344",
+      {},
+      colorInput,
+    );
+    await page.waitForFunction(() =>
+      localStorage.getItem("inkset:recent-colors")?.includes("#223344"),
+    );
+    assert.ok(
+      !(await page.evaluate(() => localStorage.getItem("inkset:recent-colors") ?? "")).includes(
+        " #223344",
+      ),
+      "最近颜色不应保留首尾空格",
+    );
+    assert.equal(
+      await page.$eval(
+        ".theme-preview-content section p",
+        (element) => getComputedStyle(element).color,
+      ),
+      "rgb(34, 51, 68)",
+      "带空格的颜色应应用到预览",
+    );
+    await page.locator(colorInput).fill("oops");
+    await page.waitForFunction(() => document.body.innerText.includes("颜色格式不合法"));
+    assert.equal(
+      await page.$eval(
+        ".theme-preview-content section p",
+        (element) => getComputedStyle(element).color,
+      ),
+      "rgb(34, 51, 68)",
+      "非法输入应保留上一次有效颜色",
+    );
+    await page.locator(colorInput).fill("#445566");
+    await page.keyboard.press("Tab");
+    await page.reload({ waitUntil: "load" });
+    await page.waitForFunction(
+      (selector) =>
+        (document.querySelector(selector) as HTMLInputElement)?.value === "#445566",
+      {},
+      colorInput,
+    );
+    assert.equal(
+      await page.$eval(
+        ".theme-preview-content section p",
+        (element) => getComputedStyle(element).color,
+      ),
+      "rgb(68, 85, 102)",
+      "刷新后颜色应与预览一致",
+    );
+
+    // F01：A 主题 21px → B 主题 19px → 后退 / 前进 / 刷新，地址与工作台必须同步
+    const fontInput = "input[aria-label='字号']";
+    await page.locator(fontInput).fill("21");
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(
+      (selector) => (document.querySelector(selector) as HTMLInputElement)?.value === "21",
+      {},
+      fontInput,
+    );
+    await page.select('select[aria-label="切换主题"]', "paper-minimal");
+    await page.waitForFunction(() => location.pathname === "/typeset/paper-minimal");
+    await page.locator(fontInput).fill("19");
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(
+      (selector) => (document.querySelector(selector) as HTMLInputElement)?.value === "19",
+      {},
+      fontInput,
+    );
+
+    await page.goBack();
+    await page.waitForFunction(() => location.pathname === "/typeset/vermilion-seal");
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("select[aria-label='切换主题']") as HTMLSelectElement)?.value ===
+        "vermilion-seal",
+    );
+    await page.waitForFunction(
+      (selector) => (document.querySelector(selector) as HTMLInputElement)?.value === "21",
+      {},
+      fontInput,
+    );
+    assert.ok(
+      await page.evaluate(() => Boolean((history.state as { __NA?: boolean } | null)?.__NA)),
+      "后退条目的 history.state 应保留 Next 路由树",
+    );
+
+    await page.goForward();
+    await page.waitForFunction(() => location.pathname === "/typeset/paper-minimal");
+    await page.waitForFunction(
+      (selector) => (document.querySelector(selector) as HTMLInputElement)?.value === "19",
+      {},
+      fontInput,
+    );
+    await page.reload({ waitUntil: "load" });
+    await page.waitForFunction(
+      (selector) => (document.querySelector(selector) as HTMLInputElement)?.value === "19",
+      {},
+      fontInput,
+    );
+
+    console.log("PASS 换主题保留正文、后退/前进主题同步、颜色 trim、分组重置与最近颜色");
   } finally {
     await context.close();
     await browser.close();
