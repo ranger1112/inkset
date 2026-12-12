@@ -37,6 +37,10 @@ async function copy(page: Page) {
   await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent.trim() === "复制到公众号"));
   await page.locator("button::-p-text(复制到公众号)").click();
   await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent.includes("已复制")));
+  const copiedLabel = await page.evaluate(() =>
+    [...document.querySelectorAll("button")].find(button => button.textContent?.includes("已复制"))?.textContent ?? "",
+  );
+  assert.match(copiedLabel, /列表转段落|表格内联/, "复制反馈应说明公众号不支持而转换的内容");
   await page.evaluate(() => {
     document.getElementById("region-paste")?.remove();
     const target = document.createElement("div");

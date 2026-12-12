@@ -134,6 +134,11 @@ jobs:
         env:
           E2E_BASE_URL: http://127.0.0.1:3000
 
+      - name: End-to-end tests (editor cursor)
+        run: npx tsx scripts/e2e-editor-cursor.ts
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+
       - name: End-to-end tests (theme continuity)
         run: npx tsx scripts/e2e-theme-continuity.ts
         env:

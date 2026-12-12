@@ -147,12 +147,33 @@ async function checkHomeHeader(browser: Browser) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   try {
+    await page.setViewport({ width: 390, height: 844 });
     await page.goto(base, { waitUntil: "load" });
     assert.notEqual(await display(page, "body > header"), "none", "首页仍应保留站头");
+    const filter = await page.$eval("form[role='search']", (form) => {
+      const card = form.parentElement;
+      return {
+        text: card?.innerText ?? "",
+        border: card ? getComputedStyle(card).borderTopWidth : "0px",
+      };
+    });
+    assert.ok(
+      filter.text.includes("标签") && filter.text.includes("排序"),
+      "搜索、标签和排序应合并到同一张筛选卡",
+    );
+    assert.notEqual(filter.border, "0px", "筛选卡应有统一边框");
+    const firstCardTop = await page.$eval("main article", (element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.top + window.scrollY;
+    });
+    assert.ok(
+      firstCardTop < 844,
+      `手机首屏应能看到第一张主题卡，实际从 ${firstCardTop}px 开始`,
+    );
   } finally {
     await close(context, page);
   }
-  console.log("PASS 首页站头不受排版页合并影响");
+  console.log("PASS 首页站头保留，搜索/标签/排序合并，手机首屏可见主题卡");
 }
 
 async function main() {

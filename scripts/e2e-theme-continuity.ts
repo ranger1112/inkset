@@ -98,8 +98,61 @@ async function main() {
     await page.waitForFunction(
       () => !document.body.innerText.includes("颜色格式不合法"),
     );
+    await page.locator("textarea[aria-label='Markdown 正文']").click();
+    await page.waitForFunction(
+      () => localStorage.getItem("inkset:recent-colors")?.includes("#333333"),
+    );
+    assert.ok(
+      (await page.$$eval("button[aria-label^='使用最近颜色']", (nodes) => nodes.length)) > 0,
+      "选择颜色后应出现最近使用色块",
+    );
+    const diagram = await page.$eval(
+      "[aria-label='间距示意']",
+      (element) => element.textContent ?? "",
+    );
+    assert.ok(
+      diagram.includes("上 ") && diagram.includes("下 "),
+      "区域间距应有可视化示意",
+    );
+    assert.ok(
+      await page.$("[aria-label='预览纸面宽度 390px']"),
+      "预览区应显示纸面宽度",
+    );
 
-    console.log("PASS 换主题保留正文、每主题独立微调、非法颜色保留预览");
+    // 分组重置：只回退正文组，标题组保持
+    await page.locator("input[aria-label='一级标题字号']").fill("40");
+    await page.keyboard.press("Tab");
+    await page.locator("input[aria-label='行高']").fill("2.4");
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("input[aria-label='行高']") as HTMLInputElement)
+          ?.value === "2.4",
+    );
+    await page.locator("button[aria-label='重置正文']").click();
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("input[aria-label='行高']") as HTMLInputElement)
+          ?.value !== "2.4",
+    );
+    assert.equal(
+      await page.$eval(
+        "input[aria-label='页面背景色值']",
+        (element) => (element as HTMLInputElement).value,
+      ),
+      "#fffefb",
+      "正文分组重置应恢复背景色",
+    );
+    assert.equal(
+      await page.$eval(
+        "input[aria-label='一级标题字号']",
+        (element) => (element as HTMLInputElement).value,
+      ),
+      "40",
+      "正文分组重置不应影响标题组",
+    );
+
+    console.log("PASS 换主题保留正文、每主题独立微调、非法颜色保留预览、分组重置与最近颜色");
   } finally {
     await context.close();
     await browser.close();
