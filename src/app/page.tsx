@@ -167,14 +167,18 @@ npm run db:seed`}
       {/* 搜索、标签、排序共用一张筛选卡，不再分成三块横向区域 */}
       <div className="mt-5 border border-rule bg-card">
         <form action="/" role="search" className="flex items-center">
+          <label htmlFor="theme-search" className="sr-only">
+            搜索主题
+          </label>
           <span className="grid h-11 w-11 shrink-0 place-items-center border-r border-line text-muted">
             <SearchIcon className="h-4 w-4" />
           </span>
           <input
+            id="theme-search"
             name="q"
             defaultValue={q}
             placeholder="搜索主题名称或描述…"
-            className="h-11 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none placeholder:text-muted/80 sm:px-4"
+            className="h-11 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none placeholder:text-muted/80 focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:px-4"
           />
           {tag ? <input type="hidden" name="tag" value={tag} /> : null}
           {sort !== "new" ? <input type="hidden" name="sort" value={sort} /> : null}
