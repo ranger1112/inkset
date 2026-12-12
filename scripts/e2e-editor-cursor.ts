@@ -322,8 +322,17 @@ async function checkMobileScrollAndCopy(browser: import("puppeteer-core").Browse
     );
 
     await page.locator("nav[aria-label='排版视图'] button::-p-text(预览)").click();
-    await page.waitForFunction(() =>
-      document.querySelector(".theme-preview-content section") !== null,
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".theme-preview-content section") !== null &&
+        document.documentElement.scrollHeight > 2000,
+    );
+    // 视图切换的滚动恢复在 rAF 里执行；等它完成后再设置测试位置。
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
     );
     await page.evaluate(() => window.scrollTo(0, 1200));
     const before = await page.evaluate(() => ({
