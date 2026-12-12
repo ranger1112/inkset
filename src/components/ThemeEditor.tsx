@@ -19,6 +19,7 @@ import {
   FONT_STACKS,
   LICENSES,
   formatZodError,
+  isThemeColor,
   tokensSchema,
   type ThemeTokens,
 } from "@/lib/theme-schema";
@@ -122,9 +123,20 @@ export function ThemeEditor({
   const isCreator = scope === "creator";
   const basePath = isCreator ? "/api/workspace/themes" : "/api/admin/themes";
   const [meta, setMeta] = useState<Meta>(INITIAL_META);
-  const [tokens, setTokens] = useState<ThemeTokens>(() =>
-    clone(seedThemes[0].tokens),
-  );
+  // 与排版页一致：保留最后一份合法 tokens，非法输入时预览不消失。
+  const [tokenState, setTokenState] = useState(() => {
+    const initial = clone(seedThemes[0].tokens);
+    return { tokens: initial, previewTokens: initial };
+  });
+  const tokens = tokenState.tokens;
+  const previewTokens = tokenState.previewTokens;
+  function setTokens(next: ThemeTokens) {
+    setTokenState((previous) =>
+      tokensSchema.safeParse(next).success
+        ? { tokens: next, previewTokens: next }
+        : { ...previous, tokens: next },
+    );
+  }
   const [status, setStatus] = useState<"draft" | "published">("draft");
   const [markdown, setMarkdown] = useState(SAMPLE_MARKDOWN);
   const [jsonText, setJsonText] = useState("");
@@ -199,20 +211,28 @@ export function ThemeEditor({
   }, [mode, themeId, basePath]);
 
   const parsedTokens = useMemo(() => tokensSchema.safeParse(tokens), [tokens]);
+  const previewParsed = useMemo(
+    () => tokensSchema.safeParse(previewTokens),
+    [previewTokens],
+  );
 
-  // 与排版页一致：渲染是纯函数，直接在客户端算，不走网络
+  // 与排版页一致：渲染是纯函数，直接在客户端算，不走网络。
+  // 非法值用最后一份合法 tokens 渲染，避免预览整块消失。
   const rendered = useMemo(() => {
     if (loading) return { html: "", error: "" };
-    if (!parsedTokens.success) {
-      return {
-        html: "",
-        error: JSON.stringify(formatZodError(parsedTokens.error), null, 2),
-      };
-    }
+    const source = parsedTokens.success
+      ? parsedTokens.data
+      : previewParsed.success
+        ? previewParsed.data
+        : null;
+    const styleError = parsedTokens.success
+      ? ""
+      : JSON.stringify(formatZodError(parsedTokens.error), null, 2);
+    if (!source) return { html: "", error: styleError };
     try {
       return {
-        html: renderMarkdown(markdown, parsedTokens.data, { mode: "wechat", breaks: true }),
-        error: "",
+        html: renderMarkdown(markdown, source, { mode: "wechat", breaks: true }),
+        error: styleError,
       };
     } catch (err) {
       return {
@@ -220,14 +240,14 @@ export function ThemeEditor({
         error: err instanceof Error ? err.message : String(err),
       };
     }
-  }, [markdown, parsedTokens, loading]);
+  }, [markdown, parsedTokens, previewParsed, loading]);
 
   function updateMeta(key: keyof Meta, value: string) {
     setMeta((previous) => ({ ...previous, [key]: value }));
   }
 
   function updateToken(path: string[], value: string) {
-    setTokens((previous) => setToken(previous, path, value));
+    setTokens(setToken(tokens, path, value));
   }
 
   const headingStyle =
@@ -238,25 +258,23 @@ export function ThemeEditor({
         : "none";
 
   function applyHeadingStyle(style: string) {
-    setTokens((previous) => {
-      const next = clone(previous);
-      const accent = getToken(previous, ["link", "color"], "#2f6f68");
-      const line = getToken(previous, ["table", "borderColor"], "#e6e1d8");
-      if (style === "left") {
-        next.headings.h2.borderLeft = `3px solid ${accent}`;
-        next.headings.h2.paddingLeft = "12px";
-        next.headings.h2.borderBottom = "none";
-      } else if (style === "underline") {
-        next.headings.h2.borderLeft = "none";
-        next.headings.h2.paddingLeft = "0";
-        next.headings.h2.borderBottom = `1px solid ${line}`;
-      } else {
-        next.headings.h2.borderLeft = "none";
-        next.headings.h2.paddingLeft = "0";
-        next.headings.h2.borderBottom = "none";
-      }
-      return next;
-    });
+    const next = clone(tokens);
+    const accent = getToken(tokens, ["link", "color"], "#2f6f68");
+    const line = getToken(tokens, ["table", "borderColor"], "#e6e1d8");
+    if (style === "left") {
+      next.headings.h2.borderLeft = `3px solid ${accent}`;
+      next.headings.h2.paddingLeft = "12px";
+      next.headings.h2.borderBottom = "none";
+    } else if (style === "underline") {
+      next.headings.h2.borderLeft = "none";
+      next.headings.h2.paddingLeft = "0";
+      next.headings.h2.borderBottom = `1px solid ${line}`;
+    } else {
+      next.headings.h2.borderLeft = "none";
+      next.headings.h2.paddingLeft = "0";
+      next.headings.h2.borderBottom = "none";
+    }
+    setTokens(next);
   }
 
   function makeSlug() {
@@ -998,6 +1016,13 @@ function ColorInput({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const [draft, setDraft] = useState(value);
+  const [synced, setSynced] = useState(value);
+  if (value !== synced) {
+    setSynced(value);
+    setDraft(value);
+  }
+  const valid = draft.trim() === "" || isThemeColor(draft);
   const hex = /^#[0-9a-f]{6}$/i.test(value) ? value : "#000000";
   return (
     <label className="block">
@@ -1017,11 +1042,27 @@ function ColorInput({
           />
         </label>
         <input
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          className="h-10 min-w-0 flex-1 border border-line bg-background px-3 font-mono text-xs outline-none transition focus:border-accent"
+          value={draft}
+          aria-label={label ? `${label}色值` : "色值"}
+          aria-invalid={!valid}
+          onChange={(event) => {
+            const next = event.target.value;
+            setDraft(next);
+            if (isThemeColor(next)) onChange(next);
+          }}
+          onBlur={() => {
+            if (!isThemeColor(draft)) setDraft(value);
+          }}
+          className={`h-10 min-w-0 flex-1 border bg-background px-3 font-mono text-xs outline-none transition focus:border-accent ${
+            valid ? "border-line" : "border-red-400"
+          }`}
         />
       </div>
+      {!valid ? (
+        <span role="alert" className="mt-1 block text-[11px] text-red-600">
+          颜色格式不合法，预览保留上一次有效值
+        </span>
+      ) : null}
     </label>
   );
 }
