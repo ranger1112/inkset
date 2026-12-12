@@ -92,6 +92,35 @@ async function checkDesktop(browser: Browser) {
       separator,
       widened,
     );
+
+    // 点选样式：点中二级标题，只展开标题组并聚焦对应字段
+    await page.locator("button::-p-text(点选样式)").click();
+    const heading = await page.$(".theme-preview-content h2");
+    assert.ok(heading, "预览中应有二级标题");
+    await heading.click();
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute("aria-label") === "二级标题字号",
+    );
+    assert.ok(
+      await page.$eval(
+        "details[data-style-group='headings']",
+        (element) => (element as HTMLDetailsElement).open,
+      ),
+      "点选二级标题应展开标题组",
+    );
+    assert.ok(await page.$("[data-picked]"), "点中的元素应有选中轮廓标记");
+    assert.ok(
+      (await page.evaluate(() => document.body.innerText)).includes("已选中二级标题"),
+      "预览应提示修改的影响范围",
+    );
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector("[data-picked]"));
+    assert.ok(
+      await page.evaluate(() =>
+        document.activeElement?.textContent?.includes("点选样式"),
+      ),
+      "退出点选后焦点应回到模式开关",
+    );
   } finally {
     await close(context, page);
   }
@@ -184,6 +213,18 @@ async function checkMobile(browser: Browser) {
     await page.locator("nav[aria-label='排版视图'] button::-p-text(预览)").click();
     assert.equal(await display(page, "[data-typeset-panel='preview']"), "flex");
     assert.equal(await display(page, "[data-typeset-panel='editor']"), "none");
+    await page.waitForFunction(() => {
+      const label = document.querySelector("[aria-label^='预览纸面宽度']");
+      const paper = document.querySelector<HTMLElement>("[data-preview-paper]");
+      if (!label || !paper) return false;
+      return label.textContent?.trim() === `${Math.round(paper.getBoundingClientRect().width)}px`;
+    });
+    const mobilePaper = await page.$eval("[data-preview-paper]", (element) => ({
+      width: Math.round(element.getBoundingClientRect().width),
+      label: document.querySelector("[aria-label^='预览纸面宽度']")?.textContent?.trim(),
+    }));
+    assert.ok(mobilePaper.width < 390, `390px 视口纸面应小于 390px，实际 ${mobilePaper.width}`);
+    assert.equal(mobilePaper.label, `${mobilePaper.width}px`, "预览宽度标注应取实测值");
     await page.locator("nav[aria-label='排版视图'] button::-p-text(样式)").click();
     assert.equal(await display(page, "[data-typeset-panel='tokens']"), "flex");
 
@@ -212,6 +253,23 @@ async function checkMobile(browser: Browser) {
       () =>
         (document.querySelector("input[aria-label='字号']") as HTMLInputElement)?.value !== "22",
     );
+
+    // 手机端「仅看已修改」+ 单项恢复后焦点回到筛选按钮
+    await page.locator("[data-mobile-undo]").click();
+    await page.locator("button::-p-text(已修改)").click();
+    await page.waitForFunction(() => document.querySelector("[data-reset-field]") !== null);
+    const diffField = await page.$eval("[data-reset-field]", (element) =>
+      element.getAttribute("data-reset-field"),
+    );
+    assert.ok(diffField, "手机差异列表应带字段标识");
+    await page.locator(`[data-reset-field='${diffField}']`).click();
+    await page.waitForFunction(() => document.body.innerText.includes("当前使用主题原样"));
+    await page.waitForFunction(() =>
+      document.activeElement?.textContent?.includes("已修改"),
+    );
+    await page.locator("[data-mobile-undo]").click();
+    await page.waitForFunction(() => document.querySelector("[data-reset-field]") !== null);
+    await page.locator("button::-p-text(全部属性)").click();
 
     const text = await page.evaluate(() => document.body.innerText);
     for (const removed of ["MARKDOWN", "实样预览", "主题细节"]) {

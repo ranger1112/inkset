@@ -132,6 +132,10 @@ async function main() {
         select: { id: true, markdown: true },
       });
       assert.ok(draft, "登录交接后应自动保存出包含当前正文的云端草稿");
+      await page.waitForFunction(
+        () => document.body.innerText.includes("已同步到云端"),
+        { timeout: 15000 },
+      );
 
       console.log("PASS 登录弹窗焦点、正文交接恢复、微调保留、保存动作自动续上");
     } finally {
@@ -209,6 +213,33 @@ async function main() {
       console.log("PASS 顶栏登录携带正文与微调回程，且不触发保存");
     } finally {
       await topContext.close().catch(() => undefined);
+    }
+
+    // 注册 / 找回页右上角站头登录入口也要保留 next
+    const navContext = await browser.createBrowserContext();
+    try {
+      const page = await navContext.newPage();
+      await page.setViewport({ width: 1500, height: 1000 });
+      const returnPath = `/typeset/vermilion-seal?local=${"c".repeat(32)}`;
+      for (const route of ["/register", "/forgot-password"]) {
+        await page.goto(`${base}${route}?next=${encodeURIComponent(returnPath)}`, {
+          waitUntil: "load",
+        });
+        const headerLogin = "body > header a[aria-label='登录']";
+        await page.waitForSelector(headerLogin);
+        await page.locator(headerLogin).click();
+        await page.waitForFunction(() => location.pathname === "/login");
+        assert.equal(
+          await page.evaluate(
+            () => new URL(location.href).searchParams.get("next"),
+          ),
+          returnPath,
+          `${route} 站头登录应保留回程`,
+        );
+      }
+      console.log("PASS 注册 / 找回页站头登录保留回程");
+    } finally {
+      await navContext.close().catch(() => undefined);
     }
 
     // 找回密码回程：重置邮件链接里带 next，重置成功后回到原文档

@@ -44,6 +44,7 @@ async function main() {
       {},
       "主题切换连续性测试",
     );
+    await page.waitForFunction(() => document.body.innerText.includes("草稿已保存在本机"));
     await page.locator("input[aria-label='页面背景色值']").fill("#abcdef");
     await page.waitForFunction(() =>
       localStorage
@@ -114,9 +115,17 @@ async function main() {
       diagram.includes("上 ") && diagram.includes("下 "),
       "区域间距应有可视化示意",
     );
-    assert.ok(
-      await page.$("[aria-label='预览纸面宽度 390px']"),
-      "预览区应显示纸面宽度",
+    const paperLabel = await page.$eval(
+      "[aria-label^='预览纸面宽度']",
+      (element) => ({
+        text: element.textContent?.trim() ?? "",
+        label: element.getAttribute("aria-label") ?? "",
+      }),
+    );
+    assert.equal(
+      paperLabel.label,
+      `预览纸面宽度 ${paperLabel.text}`,
+      "预览宽度标注应与读屏名称一致",
     );
 
     // 分组重置：只回退正文组，标题组保持
@@ -151,6 +160,134 @@ async function main() {
       "40",
       "正文分组重置不应影响标题组",
     );
+
+    // 仅看已修改：只列差异项，单项恢复后可撤销
+    await page.locator("button::-p-text(已修改)").click();
+    await page.waitForFunction(
+      () => document.querySelector("[data-reset-field='headings.h1.fontSize']") !== null,
+    );
+    assert.equal(
+      await page.$$eval("[data-reset-field]", (nodes) => nodes.length),
+      1,
+      "分组重置后应只剩一级标题字号一项差异",
+    );
+    const diffRow = await page.$eval(
+      "[data-reset-field='headings.h1.fontSize']",
+      (element) => element.parentElement?.textContent ?? "",
+    );
+    assert.ok(
+      diffRow.includes("一级标题字号") && diffRow.includes("40"),
+      `差异行应显示原值与当前值，实际 ${diffRow}`,
+    );
+    await page.locator("[data-reset-field='headings.h1.fontSize']").click();
+    await page.waitForFunction(() => document.body.innerText.includes("当前使用主题原样"));
+    assert.equal(
+      await page.$$eval("[data-reset-field]", (nodes) => nodes.length),
+      0,
+      "单项恢复后差异列表应为空",
+    );
+    await page.locator("button[aria-label='撤销样式修改']").click();
+    await page.waitForFunction(
+      () => document.querySelector("[data-reset-field='headings.h1.fontSize']") !== null,
+    );
+    await page.locator("button::-p-text(全部属性)").click();
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("input[aria-label='一级标题字号']") as HTMLInputElement)?.value ===
+        "40",
+    );
+
+    // 数值输入：方向键按单位步进，Shift 加速
+    const sizeInput = "input[aria-label='字号']";
+    await page.focus(sizeInput);
+    const sizeBefore = Number(
+      await page.$eval(sizeInput, (element) => (element as HTMLInputElement).value),
+    );
+    await page.keyboard.press("ArrowUp");
+    await page.waitForFunction(
+      (selector, value) =>
+        Number((document.querySelector(selector) as HTMLInputElement)?.value) === value + 1,
+      {},
+      sizeInput,
+      sizeBefore,
+    );
+    await page.keyboard.down("Shift");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.up("Shift");
+    await page.waitForFunction(
+      (selector, value) =>
+        Number((document.querySelector(selector) as HTMLInputElement)?.value) === value + 10,
+      {},
+      sizeInput,
+      sizeBefore + 1,
+    );
+    // 清空草稿再按 Esc：未提交的空值不应写入历史，输入框恢复当前值
+    await page.$eval(sizeInput, (element) => (element as HTMLInputElement).select());
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(
+      (selector, value) =>
+        Number((document.querySelector(selector) as HTMLInputElement)?.value) === value,
+      {},
+      sizeInput,
+      sizeBefore + 11,
+    );
+
+    // 三项差异计数、单项恢复、撤销，以及换主题后按各自基准重算
+    await page.locator("input[aria-label='页面背景色值']").fill("#abcdef");
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("input[aria-label='页面背景色值']") as HTMLInputElement)?.value ===
+        "#abcdef",
+    );
+    const modifiedCount = () =>
+      page.$$eval("button", (nodes) =>
+        nodes.find((node) => node.textContent?.includes("已修改"))?.textContent?.match(/\d+/)?.[0] ??
+        "",
+      );
+    await page.locator("button::-p-text(已修改)").click();
+    await page.waitForFunction(
+      () => document.querySelectorAll("[data-reset-field]").length === 3,
+    );
+    assert.equal(await modifiedCount(), "3", "三项差异应计数为 3");
+    await page.locator("[data-reset-field='page.background']").click();
+    await page.waitForFunction(
+      () => document.querySelectorAll("[data-reset-field]").length === 2,
+    );
+    assert.equal(await modifiedCount(), "2", "单项恢复后应剩 2 项");
+    await page.locator("button[aria-label='撤销样式修改']").click();
+    await page.waitForFunction(
+      () => document.querySelectorAll("[data-reset-field]").length === 3,
+    );
+    assert.equal(await modifiedCount(), "3", "撤销后应回到 3 项");
+
+    await page.select('select[aria-label="切换主题"]', "paper-minimal");
+    await page.waitForFunction(() => location.pathname === "/typeset/paper-minimal");
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("select[aria-label='切换主题']") as HTMLSelectElement)?.value ===
+        "paper-minimal",
+    );
+    await page.locator("button::-p-text(已修改)").click();
+    await page.waitForFunction(() => document.body.innerText.includes("当前使用主题原样"));
+    assert.equal(
+      await page.$$eval("[data-reset-field]", (nodes) => nodes.length),
+      0,
+      "换到未微调的主题后差异应清零",
+    );
+    await page.select('select[aria-label="切换主题"]', "vermilion-seal");
+    await page.waitForFunction(() => location.pathname === "/typeset/vermilion-seal");
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("input[aria-label='一级标题字号']") as HTMLInputElement)?.value ===
+        "40",
+    );
+    await page.locator("button::-p-text(已修改)").click();
+    await page.waitForFunction(
+      () => document.querySelectorAll("[data-reset-field]").length === 3,
+    );
+    await page.locator("button::-p-text(全部属性)").click();
 
     // F05：粘贴带首尾空格的颜色，字段、最近颜色、预览和刷新后必须一致
     const colorInput = "input[aria-label='文字颜色色值']";
@@ -256,6 +393,35 @@ async function main() {
       {},
       fontInput,
     );
+
+    // 本机存储失败时不能继续显示「已保存在本机」
+    const blocked = await browser.createBrowserContext();
+    try {
+      const blockedPage = await blocked.newPage();
+      await blockedPage.setViewport({ width: 1500, height: 1000 });
+      await blockedPage.goto(`${base}/typeset/vermilion-seal`, { waitUntil: "load" });
+      await blockedPage.waitForFunction(
+        () => document.querySelector("textarea[aria-label='Markdown 正文']") !== null,
+      );
+      // 页面完成 hydration 后再让 localStorage 写入失败，只影响本次编辑。
+      await blockedPage.evaluate(`
+        Object.defineProperty(window.localStorage, "setItem", {
+          configurable: true,
+          value() {
+            throw new DOMException("QuotaExceededError", "QuotaExceededError");
+          }
+        });
+      `);
+      await blockedPage
+        .locator("textarea[aria-label='Markdown 正文']")
+        .fill("# 本机写入失败测试\n\n正文仍然可以编辑。");
+      await blockedPage.waitForFunction(() =>
+        document.body.innerText.includes("本机保存失败"),
+      );
+      console.log("PASS 本机存储失败时显示对应状态");
+    } finally {
+      await blocked.close().catch(() => undefined);
+    }
 
     console.log("PASS 换主题保留正文、后退/前进主题同步、颜色 trim、分组重置与最近颜色");
   } finally {

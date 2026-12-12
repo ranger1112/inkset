@@ -91,8 +91,128 @@ async function main() {
   }
 
   await checkMobileScrollAndCopy(browser);
+  await checkFollowPreview(browser);
   } finally {
     await browser.close();
+  }
+}
+
+/** v0.3：编辑光标跟随预览；手动滚动暂停，恢复后回到当前段落。 */
+async function checkFollowPreview(browser: import("puppeteer-core").Browser) {
+  const context = await browser.createBrowserContext();
+  try {
+    const page = await context.newPage();
+    await page.setViewport({ width: 1500, height: 1000 });
+    const markdown = Array.from(
+      { length: 90 },
+      (_, index) =>
+        `## 第 ${index + 1} 段\n\n这是用于测试跟随滚动的第 ${index + 1} 段正文，内容足够长，方便确认段落位置。`,
+    ).join("\n\n");
+    await page.goto(`${base}/typeset/vermilion-seal`, { waitUntil: "load" });
+    await page.waitForFunction(
+      () => document.querySelector("textarea[aria-label='Markdown 正文']") !== null,
+    );
+    await page.$eval(
+      "textarea[aria-label='Markdown 正文']",
+      (element, text) => {
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value",
+        )?.set;
+        setter?.call(element, text);
+        element.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+      markdown,
+    );
+    await page.waitForFunction(() =>
+      localStorage.getItem("inkset:draft")?.includes("第 90 段"),
+    );
+
+    await page.locator("button::-p-text(预览跟随)").click();
+    await page.waitForFunction(() => document.body.innerText.includes("跟随编辑中"));
+    const placeCaret = async (marker: string) => {
+      await page.$eval(
+        "textarea[aria-label='Markdown 正文']",
+        (element, text) => {
+          const textarea = element as HTMLTextAreaElement;
+          const index = textarea.value.indexOf(text);
+          textarea.focus();
+          textarea.setSelectionRange(index, index);
+        },
+        marker,
+      );
+      // 真实按键触发 React 的 select / keyup，而不是只派发合成事件。
+      await page.keyboard.press("ArrowRight");
+    };
+    const inPreview = (marker: string) =>
+      page.evaluate((text) => {
+        const container = document.querySelector<HTMLElement>(
+          "[data-typeset-panel='preview'] .overflow-y-auto",
+        );
+        const node = [...document.querySelectorAll<HTMLElement>(
+          ".theme-preview-content section > *",
+        )].find((item) => item.textContent?.includes(text));
+        if (!container || !node) return false;
+        const host = container.getBoundingClientRect();
+        const rect = node.getBoundingClientRect();
+        return rect.top >= host.top && rect.top < host.bottom;
+      }, marker);
+
+    await placeCaret("第 60 段");
+    await page.waitForFunction(
+      (marker) => {
+        const container = document.querySelector<HTMLElement>(
+          "[data-typeset-panel='preview'] .overflow-y-auto",
+        );
+        const node = [...document.querySelectorAll<HTMLElement>(
+          ".theme-preview-content section > *",
+        )].find((item) => item.textContent?.includes(marker));
+        if (!container || !node) return false;
+        const host = container.getBoundingClientRect();
+        const rect = node.getBoundingClientRect();
+        return rect.top >= host.top && rect.top < host.bottom;
+      },
+      { timeout: 5000 },
+      "第 60 段",
+    );
+
+    // 手动滚动预览后暂停跟随
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await page.$eval(
+      "[data-typeset-panel='preview'] .overflow-y-auto",
+      (element) => {
+        (element as HTMLElement).scrollTop = 0;
+      },
+    );
+    await page.waitForFunction(() => document.body.innerText.includes("回到编辑位置"));
+    await placeCaret("第 80 段");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(
+      await page.$eval(
+        "[data-typeset-panel='preview'] .overflow-y-auto",
+        (element) => (element as HTMLElement).scrollTop,
+      ),
+      0,
+      "暂停跟随后编辑光标不应拉回预览",
+    );
+
+    await page.locator("button::-p-text(回到编辑位置)").click();
+    await page.waitForFunction(() => {
+      const container = document.querySelector<HTMLElement>(
+        "[data-typeset-panel='preview'] .overflow-y-auto",
+      );
+      const node = [...document.querySelectorAll<HTMLElement>(
+        ".theme-preview-content section > *",
+      )].find((item) => item.textContent?.includes("第 80 段"));
+      if (!container || !node) return false;
+      const host = container.getBoundingClientRect();
+      const rect = node.getBoundingClientRect();
+      return rect.top >= host.top && rect.top < host.bottom;
+    });
+    assert.ok(await inPreview("第 80 段"), "恢复跟随后应定位原段落");
+    console.log("PASS 编辑光标跟随预览，手动滚动暂停，恢复后回到原段落");
+  } finally {
+    await context.close();
   }
 }
 

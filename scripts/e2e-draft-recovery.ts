@@ -139,7 +139,7 @@ async function checkDeletedDraft(ctx: BrowserContext, ownerId: string) {
     await tab.reload({ waitUntil: "load" });
     await clickButton(tab, "撤销");
     await expectText(tab, previous);
-    await tab.waitForFunction(() => document.body.innerText.includes("已保存"));
+    await tab.waitForFunction(() => document.body.innerText.includes("已同步到云端"));
     assert.equal((await prisma.articleDraft.findUniqueOrThrow({ where: { id: copyId } })).markdown, previous);
     console.log("PASS 云稿被其他设备删除后能从原地址恢复空正文、另存新稿并撤销");
   } finally {
@@ -299,7 +299,7 @@ async function main() {
     await page.reload({ waitUntil: "load" });
     await clickButton(page, "撤销");
     await expectText(page, newText);
-    await page.waitForFunction(() => document.body.innerText.includes("已保存"));
+    await page.waitForFunction(() => document.body.innerText.includes("已同步到云端"));
     assert.equal((await prisma.articleDraft.findUniqueOrThrow({ where: { id: createdId } })).markdown, newText);
     console.log("PASS 首次响应丢失后重试仍为同一篇草稿，撤销记录随草稿迁移");
 
@@ -313,7 +313,7 @@ async function main() {
       await enterText(page, afterLoss);
       await page.reload({ waitUntil: "load" });
       await expectText(page, afterLoss);
-      await page.waitForFunction(() => document.body.innerText.includes("已保存"));
+      await page.waitForFunction(() => document.body.innerText.includes("已同步到云端"));
       const id = new URL(page.url()).searchParams.get("draft");
       assert.ok(id);
       assert.equal((await prisma.articleDraft.findUniqueOrThrow({ where: { id } })).markdown, afterLoss);
@@ -342,7 +342,7 @@ async function main() {
       assert.equal(submitted?.length, corrected.length, `${method} 重试应发送修正后的字数`);
       assert.equal(submitted, corrected);
       assert.equal(response.status(), method === "POST" ? 201 : 200);
-      await page.waitForFunction(() => document.body.innerText.includes("已保存"));
+      await page.waitForFunction(() => document.body.innerText.includes("已同步到云端"));
       const id = new URL(page.url()).searchParams.get("draft");
       assert.ok(id);
       assert.equal((await prisma.articleDraft.findUniqueOrThrow({ where: { id } })).markdown, corrected);
@@ -376,7 +376,7 @@ async function main() {
     await expectText(guestPage, "");
     await clickButton(guestPage, "撤销");
     await expectText(guestPage, "游客刚写下的原稿");
-    await guestPage.waitForFunction(() => document.body.innerText.includes("已保存"));
+    await guestPage.waitForFunction(() => document.body.innerText.includes("已同步到云端"));
     assert.equal(await prisma.articleDraft.count({ where: { userId: owner.id, markdown: "游客刚写下的原稿" } }), 1);
     console.log("PASS 游客从保存入口登录后可继续原稿，空正文和撤销点都保留");
 
