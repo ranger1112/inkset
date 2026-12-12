@@ -8,8 +8,14 @@ import { tokensSchema } from "./theme-schema";
  * 只保留卡片样张需要的颜色与边框；排版页需要完整 tokens，走各自的查询。
  */
 export type PreviewTokens = {
-  page: { background?: string; color?: string };
-  headings: { h2: { borderLeft?: string } };
+  page: {
+    background?: string;
+    color?: string;
+    fontFamily?: string;
+    fontSize?: string;
+    lineHeight?: string;
+  };
+  headings: { h2: { borderLeft?: string; fontSize?: string } };
   link: { color?: string };
   inlineCode: { color?: string };
   codeBlock: { background?: string; color?: string };
@@ -25,9 +31,15 @@ export function pickPreviewTokens(raw: unknown): PreviewTokens {
     page: {
       background: tokens.page.background,
       color: tokens.page.color,
+      fontFamily: tokens.page.fontFamily,
+      fontSize: tokens.page.fontSize,
+      lineHeight: tokens.page.lineHeight,
     },
     headings: {
-      h2: { borderLeft: tokens.headings.h2.borderLeft },
+      h2: {
+        borderLeft: tokens.headings.h2.borderLeft,
+        fontSize: tokens.headings.h2.fontSize,
+      },
     },
     link: { color: tokens.link.color },
     inlineCode: { color: tokens.inlineCode.color },

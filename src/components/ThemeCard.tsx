@@ -36,6 +36,19 @@ export function ThemeCard({
   const preview = theme.preview;
   const accent = accentOfPreview(preview);
   const quoteBorder = borderColorOf(preview.blockquote.borderLeft) ?? accent;
+  const headingBorder =
+    preview.headings.h2.borderLeft &&
+    !/^(none|0)$/i.test(preview.headings.h2.borderLeft.trim())
+      ? preview.headings.h2.borderLeft
+      : undefined;
+  // 样张按真实主题字号缩放，卡片里既保留字体气质，又不会大到溢出。
+  const scale = (value: string | undefined, factor: number, fallback: string) => {
+    const match = (value ?? "").match(/^(-?\d+(?:\.\d+)?)(px|em|rem)?$/);
+    if (!match) return fallback;
+    return `${Number(match[1]) * factor}${match[2] ?? ""}`;
+  };
+  const bodySize = scale(preview.page.fontSize, 0.78, "12.5px");
+  const headingSize = scale(preview.headings.h2.fontSize, 0.86, "19px");
 
   return (
     <article className="group flex flex-col">
@@ -67,7 +80,11 @@ export function ThemeCard({
         <div
           aria-hidden
           className="relative p-5 transition duration-300 group-hover:saturate-[1.03]"
-          style={{ background: preview.page.background, color: preview.page.color }}
+          style={{
+            background: preview.page.background,
+            color: preview.page.color,
+            fontFamily: preview.page.fontFamily,
+          }}
         >
           <div className="flex items-center justify-between">
             <span
@@ -84,33 +101,42 @@ export function ThemeCard({
             </span>
           </div>
 
-          <div className="mt-4 space-y-1.5">
-            <div
-              className="h-2 w-4/5 rounded-sm"
-              style={{ background: preview.page.color, opacity: 0.28 }}
-            />
-            <div
-              className="h-2 w-3/5 rounded-sm"
-              style={{ background: preview.page.color, opacity: 0.14 }}
-            />
+          {/* 所有卡片用同一段示例内容，方便横向比较排版差异 */}
+          <div
+            className="mt-4"
+            style={{
+              borderLeft: headingBorder,
+              paddingLeft: headingBorder ? "0.6rem" : undefined,
+            }}
+          >
+            <p
+              className="font-semibold leading-snug"
+              style={{ fontSize: headingSize, color: preview.page.color }}
+            >
+              把复杂的事，写简单。
+            </p>
+            <p
+              className="mt-1.5"
+              style={{
+                fontSize: bodySize,
+                lineHeight: preview.page.lineHeight ?? 1.7,
+                opacity: 0.78,
+              }}
+            >
+              好的排版，让读者忘记排版本身。
+            </p>
           </div>
 
           <div
             className="mt-3.5 p-2.5"
             style={{ background: preview.codeBlock.background }}
           >
-            <div
-              className="h-1.5 w-2/3"
-              style={{ background: preview.codeBlock.color, opacity: 0.4 }}
-            />
-            <div
-              className="mt-1.5 h-1.5 w-1/2"
-              style={{ background: preview.codeBlock.color, opacity: 0.22 }}
-            />
-            <div
-              className="mt-1.5 h-1.5 w-[38%]"
-              style={{ background: preview.codeBlock.color, opacity: 0.14 }}
-            />
+            <code
+              className="block truncate font-mono text-[10px] leading-5"
+              style={{ color: preview.codeBlock.color, opacity: 0.72 }}
+            >
+              const theme = &quot;paper&quot;;
+            </code>
           </div>
 
           <div
@@ -120,7 +146,7 @@ export function ThemeCard({
               color: preview.blockquote.color,
             }}
           >
-            好的排版，让读者忘记排版本身。
+            先让内容站住，再让形式发光。
           </div>
 
           <div className="mt-3.5 flex items-center gap-1.5">

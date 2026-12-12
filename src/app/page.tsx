@@ -93,36 +93,36 @@ export default async function Home({
   const totalFavorites = themes.reduce((sum, theme) => sum + theme.favorites, 0);
 
   return (
-    <div className="w-full px-6 pb-20 pt-10 sm:px-10 lg:px-16">
-      {/* 刊头 */}
-      <section className="border-b-2 border-rule pb-10">
+    <div className="w-full px-6 pb-20 pt-6 sm:px-10 sm:pt-8 lg:px-16">
+      {/* 刊头：压缩纵向空间，让第一张主题卡尽量出现在首屏 */}
+      <section className="border-b-2 border-rule pb-6 sm:pb-8">
         <div className="flex items-start justify-between gap-6">
           <div className="max-w-3xl">
             <div className="flex items-center gap-3">
               <span className="eyebrow">Inkset Theme Gallery</span>
               <span className="h-px flex-1 bg-line" />
-              <span className="eyebrow">Issue 01</span>
+              <span className="hidden sm:inline eyebrow">Issue 01</span>
             </div>
-            <h1 className="display mt-6 text-[clamp(2rem,7vw,4rem)] font-bold leading-[1.1] tracking-tight">
+            <h1 className="display mt-3 text-[clamp(1.85rem,5.5vw,3.5rem)] font-bold leading-[1.1] tracking-tight sm:mt-4">
               为公众号排版，
               <br />
               挑一个<span className="text-accent">顺眼</span>的主题。
             </h1>
-            <p className="mt-6 max-w-xl text-sm leading-7 text-ink-soft">
-              官方主题与社区创作。每一项都是受限的 JSON 设计令牌——安全、可实时预览、可一键复制到公众号。
+            <p className="mt-3 max-w-xl text-sm leading-6 text-ink-soft sm:mt-4">
+              选一个喜欢的主题，粘贴文章，一键复制到公众号。官方与社区主题都支持实时预览，不用懂 CSS。
             </p>
 
-            <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-3">
+            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
               <Link
                 href="/import"
-                className="inline-flex h-11 items-center gap-2 border border-rule bg-accent px-5 text-sm font-medium text-background transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className="inline-flex h-10 items-center gap-2 border border-rule bg-accent px-4 text-xs font-medium text-background transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:text-sm"
               >
                 从我的文章提取风格
                 <span aria-hidden className="font-mono text-xs opacity-80">
                   →
                 </span>
               </Link>
-              <span className="text-xs leading-5 text-muted">
+              <span className="hidden text-xs leading-5 text-muted sm:inline">
                 粘贴公众号链接，自动识别字体、配色与间距
               </span>
             </div>
@@ -153,16 +153,16 @@ export default async function Home({
         <form
           action="/"
           role="search"
-          className="mt-8 flex max-w-xl items-center border border-rule bg-card"
+          className="mt-5 flex max-w-xl items-center border border-rule bg-card"
         >
-          <span className="grid h-12 w-12 shrink-0 place-items-center border-r border-line text-muted">
+          <span className="grid h-11 w-11 shrink-0 place-items-center border-r border-line text-muted">
             <SearchIcon className="h-4 w-4" />
           </span>
           <input
             name="q"
             defaultValue={q}
             placeholder="搜索主题名称或描述…"
-            className="h-12 min-w-0 flex-1 bg-transparent px-4 text-sm outline-none placeholder:text-muted/80"
+            className="h-11 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none placeholder:text-muted/80 sm:px-4"
           />
           {tag ? <input type="hidden" name="tag" value={tag} /> : null}
           {sort !== "new" ? <input type="hidden" name="sort" value={sort} /> : null}
@@ -171,7 +171,7 @@ export default async function Home({
           ) : null}
           <button
             type="submit"
-            className="h-12 shrink-0 border-l border-rule bg-foreground px-6 text-sm font-medium text-background transition hover:bg-accent-strong"
+            className="h-11 shrink-0 border-l border-rule bg-foreground px-5 text-sm font-medium text-background transition hover:bg-accent-strong"
           >
             搜索
           </button>
@@ -191,13 +191,13 @@ npm run db:seed`}
       ) : null}
 
       {/* 索引栏 */}
-      <div className="mt-8 flex flex-col gap-5 border-b border-line pb-4 lg:flex-row lg:items-end lg:justify-between">
+      <div className="mt-5 flex flex-col gap-3 border-b border-line pb-3 lg:flex-row lg:items-end lg:justify-between lg:gap-5 lg:pb-4">
         <div className="min-w-0">
           {/*
-           * 标签用换行 + 36px 高：44px 触控标准在这个标签数量下会让
-           * 手机横滚三屏，可用性反而更差。这是有意取舍，详见 README。
+           * 手机端标签横向滚动，避免标签多时把主题卡推到第二屏。
+           * 36px 高是有意取舍：标签数量多，44px 触控标准会横滚很久。
            */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible lg:pb-0">
             <span className="eyebrow mr-1 shrink-0">标签</span>
             <Link
               href={hrefWith(params, "tag", "")}
@@ -254,7 +254,7 @@ npm run db:seed`}
         </div>
       </div>
 
-      <div className="mt-4 flex items-baseline justify-between gap-4">
+      <div className="mt-3 flex items-baseline justify-between gap-4">
         <p className="eyebrow">
           {q ? `搜索 “${q}” · ` : ""}
           共 {total} 项
@@ -268,22 +268,21 @@ npm run db:seed`}
       </div>
 
       {themes.length === 0 && !dbError ? (
-        <div className="mt-10 border border-dashed border-line-strong px-6 py-16 text-center">
+        <div className="mt-8 border border-dashed border-line-strong px-6 py-12 text-center">
           <p className="display text-xl font-bold">没有找到主题</p>
           <p className="mt-2 text-sm text-muted">
-            换个关键词，或者去{" "}
-            <Link
-              href="/admin"
-              className="text-accent underline decoration-1 underline-offset-4"
-            >
-              管理后台
-            </Link>{" "}
-            新建一个。
+            换个关键词，或者清除当前筛选。
           </p>
+          <Link
+            href="/"
+            className="mt-4 inline-flex min-h-10 items-center border border-rule bg-foreground px-4 text-sm font-medium text-background transition hover:bg-accent-strong"
+          >
+            清除筛选
+          </Link>
         </div>
       ) : null}
 
-      <div className="mt-8 grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+      <div className="mt-6 grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
         {themes.map((theme, index) => (
           <ThemeCard
             key={theme.id}
