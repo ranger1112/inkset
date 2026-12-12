@@ -25,8 +25,24 @@ const normalize = (s: string) => s.replaceAll("\u00a0", " ").replace(/\r\n/g, "\
 async function copyAndPaste(page: Page) {
   // 上次复制的成功提示会保留 2200ms；先等回到 idle，再等本次复制完成。
   await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent.trim() === "复制到公众号"));
+  const counts = await page.evaluate(() => ({
+    lists: document.querySelectorAll(".theme-preview-content ul, .theme-preview-content ol").length,
+    tables: document.querySelectorAll(".theme-preview-content table").length,
+  }));
   await page.locator("button::-p-text(复制到公众号)").click();
   await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent.includes("已复制")));
+  const status = await page.evaluate(() => [...document.querySelectorAll("button")]
+    .find(button => button.textContent?.includes("已复制"))?.textContent ?? "");
+  if (counts.lists) {
+    assert.ok(status.includes(`${counts.lists} 个列表已转为段落`), `复制摘要应统计 ${counts.lists} 个列表，实际 ${status}`);
+  } else {
+    assert.ok(!status.includes("列表"), `无列表时摘要不应提列表，实际 ${status}`);
+  }
+  if (counts.tables) {
+    assert.ok(status.includes(`${counts.tables} 个表格已应用内联样式`), `复制摘要应统计 ${counts.tables} 个表格，实际 ${status}`);
+  } else {
+    assert.ok(!status.includes("表格"), `无表格时摘要不应提表格，实际 ${status}`);
+  }
 
   // 真正按下粘贴快捷键，从浏览器交给接收方的事件中读取两种 MIME。
   await page.evaluate(() => {
@@ -50,7 +66,7 @@ async function copyAndPaste(page: Page) {
   assert.ok(target);
   const { html, plain } = await target.evaluate(el => ({ html: el.getAttribute("data-html"), plain: el.getAttribute("data-plain") }));
   assert.ok(html && plain);
-  return { target, html, plain };
+  return { target, html, plain, counts, status };
 }
 
 async function checkPagePadding(page: Page, vertical: string, horizontal: string) {

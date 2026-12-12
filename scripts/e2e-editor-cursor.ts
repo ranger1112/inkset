@@ -101,6 +101,11 @@ async function main() {
 async function checkFollowPreview(browser: import("puppeteer-core").Browser) {
   const context = await browser.createBrowserContext();
   try {
+    await context.overridePermissions(new URL(base).origin, [
+      "clipboard-read",
+      "clipboard-write",
+      "clipboard-sanitized-write",
+    ]);
     const page = await context.newPage();
     await page.setViewport({ width: 1500, height: 1000 });
     const markdown = Array.from(
@@ -210,7 +215,70 @@ async function checkFollowPreview(browser: import("puppeteer-core").Browser) {
       return rect.top >= host.top && rect.top < host.bottom;
     });
     assert.ok(await inPreview("第 80 段"), "恢复跟随后应定位原段落");
-    console.log("PASS 编辑光标跟随预览，手动滚动暂停，恢复后回到原段落");
+
+    // 点选二级标题后修改字号，应影响全文二级标题而不动正文
+    await page.locator("button::-p-text(点选样式)").click();
+    await page.$eval(".theme-preview-content h2", (element) =>
+      (element as HTMLElement).click(),
+    );
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute("aria-label") === "二级标题字号",
+    );
+    await page.locator("input[aria-label='二级标题字号']").fill("30");
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(() => {
+      const headings = [
+        ...document.querySelectorAll<HTMLElement>(".theme-preview-content h2"),
+      ];
+      return (
+        headings.length > 1 &&
+        headings.every((heading) => getComputedStyle(heading).fontSize === "30px")
+      );
+    });
+    assert.notEqual(
+      await page.$eval(
+        ".theme-preview-content p",
+        (element) => getComputedStyle(element).fontSize,
+      ),
+      "30px",
+      "改标题字号不应影响正文",
+    );
+
+    // 点选轮廓只存在于工作台，复制出的 HTML 不能带这些标记
+    await page.locator("button::-p-text(复制到公众号)").click();
+    await page.waitForFunction(() => document.body.innerText.includes("已复制"));
+    await page.evaluate(() => {
+      const target = document.createElement("div");
+      target.id = "pick-paste";
+      target.contentEditable = "true";
+      target.addEventListener(
+        "paste",
+        (event) => {
+          target.dataset.html = event.clipboardData?.getData("text/html") ?? "";
+          event.preventDefault();
+        },
+        { once: true },
+      );
+      document.body.append(target);
+      target.focus();
+    });
+    const modifier = process.platform === "darwin" ? "Meta" : "Control";
+    await page.keyboard.down(modifier);
+    await page.keyboard.press("v");
+    await page.keyboard.up(modifier);
+    const pasteTarget = await page.waitForSelector("#pick-paste[data-html]");
+    assert.ok(pasteTarget, "粘贴目标应收到剪贴板 HTML");
+    const copiedHtml = await pasteTarget.evaluate(
+      (node) => (node as HTMLElement).dataset.html ?? "",
+    );
+    for (const marker of ["data-picked", "data-pick-hover", "outline"]) {
+      assert.ok(
+        !copiedHtml.includes(marker),
+        `复制 HTML 不应包含点选标记 ${marker}`,
+      );
+    }
+    await page.keyboard.press("Escape");
+    console.log("PASS 编辑光标跟随预览，手动滚动暂停，恢复后回到原段落；点选标题影响全文");
   } finally {
     await context.close();
   }

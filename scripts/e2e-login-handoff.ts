@@ -210,7 +210,48 @@ async function main() {
         false,
         "普通顶栏登录不应触发保存弹窗",
       );
-      console.log("PASS 顶栏登录携带正文与微调回程，且不触发保存");
+
+      // 保存风格后刷新：地址仍指向同一风格，不能重复建副本
+      await page.locator("button::-p-text(存成我的风格)").click();
+      await page.waitForSelector("[role='dialog'][aria-label='保存风格']");
+      await page.locator("input[aria-label='风格名称']").fill("刷新不重复");
+      await page
+        .locator("[role='dialog'][aria-label='保存风格'] button::-p-text(保存)")
+        .click();
+      await page.waitForFunction(
+        () => new URL(location.href).searchParams.has("variant"),
+        { timeout: 15000 },
+      );
+      const variantId = new URL(page.url()).searchParams.get("variant");
+      assert.ok(variantId, "保存后地址应带上风格 id");
+      assert.equal(
+        await prisma.userVariant.count({ where: { userId: owner.id } }),
+        1,
+        "首次保存应只建一个风格",
+      );
+      await page.reload({ waitUntil: "load" });
+      await page.waitForFunction(
+        () => document.querySelector("textarea[aria-label='Markdown 正文']") !== null,
+      );
+      assert.equal(
+        new URL(page.url()).searchParams.get("variant"),
+        variantId,
+        "刷新后地址应保持同一风格",
+      );
+      assert.equal(
+        await prisma.userVariant.count({ where: { userId: owner.id } }),
+        1,
+        "刷新不应重复创建风格",
+      );
+      assert.equal(
+        await page.evaluate(() =>
+          Boolean(document.querySelector("[role='dialog'][aria-label='保存风格']")),
+        ),
+        false,
+        "刷新不应重新打开命名弹窗",
+      );
+
+      console.log("PASS 顶栏登录携带正文与微调回程，且不触发保存；刷新不重复建风格");
     } finally {
       await topContext.close().catch(() => undefined);
     }

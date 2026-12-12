@@ -43,7 +43,7 @@ async function display(page: Page, selector: string) {
 }
 
 async function checkDesktop(browser: Browser) {
-  const { context, page } = await open(browser, 1500, 1000);
+  const { context, page } = await open(browser, 1440, 1000);
   try {
     assert.equal(
       await display(page, "body > header"),
@@ -121,6 +121,43 @@ async function checkDesktop(browser: Browser) {
       ),
       "退出点选后焦点应回到模式开关",
     );
+
+    // 固定排版宽度：按选定宽度换行，标注与显示宽度一致
+    await page.select("select[aria-label='预览宽度']", "430");
+    await page.waitForFunction(() => {
+      const paper = document.querySelector<HTMLElement>("[data-preview-paper]");
+      const label = document.querySelector("[aria-label^='预览纸面宽度']");
+      return paper?.offsetWidth === 430 && label?.textContent?.startsWith("430px");
+    });
+    await page.select("select[aria-label='预览宽度']", "360");
+    await page.waitForFunction(() => {
+      const paper = document.querySelector<HTMLElement>("[data-preview-paper]");
+      const label = document.querySelector("[aria-label^='预览纸面宽度']");
+      return paper?.offsetWidth === 360 && label?.textContent?.startsWith("360px");
+    });
+    await page.select("select[aria-label='预览宽度']", "auto");
+    await page.waitForFunction(() => {
+      const paper = document.querySelector<HTMLElement>("[data-preview-paper]");
+      const label = document.querySelector("[aria-label^='预览纸面宽度']");
+      return (
+        paper !== null &&
+        label?.textContent?.trim() === `${paper.offsetWidth}px`
+      );
+    });
+
+    // 调整分栏宽度后，标注跟着纸面实测宽度变化
+    await page.focus(separator);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(() => {
+      const paper = document.querySelector<HTMLElement>("[data-preview-paper]");
+      const label = document.querySelector("[aria-label^='预览纸面宽度']");
+      return (
+        paper !== null &&
+        paper.offsetWidth < 390 &&
+        label?.textContent?.trim() === `${paper.offsetWidth}px`
+      );
+    });
   } finally {
     await close(context, page);
   }
@@ -225,6 +262,26 @@ async function checkMobile(browser: Browser) {
     }));
     assert.ok(mobilePaper.width < 390, `390px 视口纸面应小于 390px，实际 ${mobilePaper.width}`);
     assert.equal(mobilePaper.label, `${mobilePaper.width}px`, "预览宽度标注应取实测值");
+
+    // 固定 430px 排版，窄屏只缩放显示比例
+    await page.select("select[aria-label='预览宽度']", "430");
+    await page.waitForFunction(() => {
+      const paper = document.querySelector<HTMLElement>("[data-preview-paper]");
+      const label = document.querySelector("[aria-label^='预览纸面宽度']");
+      return paper?.offsetWidth === 430 && label?.textContent?.includes("显示");
+    });
+    const fixedPaper = await page.$eval("[data-preview-paper]", (element) => ({
+      layout: (element as HTMLElement).offsetWidth,
+      shown: Math.round(element.getBoundingClientRect().width),
+    }));
+    assert.equal(fixedPaper.layout, 430, "固定模式应按 430px 排版");
+    assert.ok(fixedPaper.shown <= 390, `显示宽度应缩进 390px 视口，实际 ${fixedPaper.shown}`);
+    await page.select("select[aria-label='预览宽度']", "auto");
+    await page.waitForFunction(() => {
+      const paper = document.querySelector<HTMLElement>("[data-preview-paper]");
+      const label = document.querySelector("[aria-label^='预览纸面宽度']");
+      return paper !== null && label?.textContent?.trim() === `${paper.offsetWidth}px`;
+    });
     await page.locator("nav[aria-label='排版视图'] button::-p-text(样式)").click();
     assert.equal(await display(page, "[data-typeset-panel='tokens']"), "flex");
 
@@ -271,6 +328,44 @@ async function checkMobile(browser: Browser) {
     await page.waitForFunction(() => document.querySelector("[data-reset-field]") !== null);
     await page.locator("button::-p-text(全部属性)").click();
 
+    // 手机点选后切到样式，返回预览仍停在原段落
+    await page.locator("nav[aria-label='排版视图'] button::-p-text(预览)").click();
+    await page.locator("button::-p-text(点选样式)").click();
+    await page.evaluate(() => window.scrollTo(0, 600));
+    const beforePick = await page.evaluate(
+      () =>
+        [...document.querySelectorAll<HTMLElement>(".theme-preview-content section > *")]
+          .find((element) => element.getBoundingClientRect().bottom > 0)
+          ?.textContent?.slice(0, 24) ?? "",
+    );
+    await page.$eval(".theme-preview-content h2", (element) =>
+      (element as HTMLElement).click(),
+    );
+    await page.waitForFunction(
+      () => getComputedStyle(document.querySelector("#typeset-token-panel")!).display === "flex",
+    );
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute("aria-label") === "二级标题字号",
+    );
+    await page.locator("nav[aria-label='排版视图'] button::-p-text(预览)").click();
+    await page.waitForFunction(
+      () =>
+        getComputedStyle(document.querySelector("[data-typeset-panel='preview']")!).display ===
+        "flex",
+    );
+    await page.waitForFunction(() => window.scrollY > 400);
+    assert.equal(
+      await page.evaluate(
+        () =>
+          [...document.querySelectorAll<HTMLElement>(".theme-preview-content section > *")]
+            .find((element) => element.getBoundingClientRect().bottom > 0)
+            ?.textContent?.slice(0, 24) ?? "",
+      ),
+      beforePick,
+      "手机点选切到样式再返回，应停在原段落",
+    );
+    await page.keyboard.press("Escape");
+
     const text = await page.evaluate(() => document.body.innerText);
     for (const removed of ["MARKDOWN", "实样预览", "主题细节"]) {
       assert.ok(!text.includes(removed), `小屏不应再出现「${removed}」标题栏`);
@@ -301,6 +396,32 @@ async function checkHomeHeader(browser: Browser) {
     );
     assert.notEqual(filter.border, "0px", "筛选卡应有统一边框");
 
+    // O03：浏览主题是主操作，导入降为次操作，标签栏有溢出提示
+    const browse = await page.$eval("a[href='#themes']", (element) => ({
+      text: element.textContent?.trim() ?? "",
+      background: getComputedStyle(element).backgroundColor,
+    }));
+    assert.ok(browse.text.includes("浏览主题"), "首屏主操作应为浏览主题");
+    assert.notEqual(browse.background, "rgba(0, 0, 0, 0)", "浏览主题应使用实心主按钮");
+    assert.equal(
+      await page.$eval(
+        "a[href='/import']",
+        (element) => getComputedStyle(element).backgroundColor,
+      ),
+      "rgba(0, 0, 0, 0)",
+      "导入风格应降为次操作",
+    );
+    assert.notEqual(
+      await page.$eval(
+        "[data-tag-fade]",
+        (element) => getComputedStyle(element).display,
+      ),
+      "none",
+      "手机标签栏应有边缘渐隐提示",
+    );
+    await page.locator("a[href='#themes']").click();
+    await page.waitForFunction(() => location.hash === "#themes");
+
     // F07：搜索框有稳定名称，键盘焦点可见
     const label = await page.$eval(
       "label[for='theme-search']",
@@ -324,6 +445,16 @@ async function checkHomeHeader(browser: Browser) {
     assert.ok(
       firstCardTop < 844,
       `手机首屏应能看到第一张主题卡，实际从 ${firstCardTop}px 开始`,
+    );
+
+    // 1440px 浏览器缩放到 200% 时，等效 CSS 视口约 720px，仍不能横向滚动
+    await page.setViewport({ width: 720, height: 900 });
+    await page.reload({ waitUntil: "load" });
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+      ),
+      "200% 缩放下页面不应横向滚动",
     );
   } finally {
     await close(context, page);

@@ -233,6 +233,44 @@ async function main() {
       sizeBefore + 11,
     );
 
+    // 连续拖动滑块只产生一个撤销点
+    const slider = "input[aria-label='正文行高滑块']";
+    assert.ok(await page.$(slider), "无单位正文行高应显示滑块");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const sliderBase = Number(
+      await page.$eval(slider, (element) => (element as HTMLInputElement).value),
+    );
+    await page.$eval(
+      slider,
+      (element, values) => {
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value",
+        )?.set;
+        for (const value of values) {
+          setter?.call(element, String(value));
+          element.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      },
+      [1.3, 1.6, 1.9],
+    );
+    await page.waitForFunction(
+      (selector) =>
+        Math.abs(Number((document.querySelector(selector) as HTMLInputElement)?.value) - 1.9) <
+        0.001,
+      {},
+      slider,
+    );
+    await page.locator("button[aria-label='撤销样式修改']").click();
+    await page.waitForFunction(
+      (selector, value) =>
+        Math.abs(Number((document.querySelector(selector) as HTMLInputElement)?.value) - value) <
+        0.001,
+      {},
+      slider,
+      sliderBase,
+    );
+
     // 三项差异计数、单项恢复、撤销，以及换主题后按各自基准重算
     await page.locator("input[aria-label='页面背景色值']").fill("#abcdef");
     await page.keyboard.press("Tab");
@@ -288,6 +326,28 @@ async function main() {
       () => document.querySelectorAll("[data-reset-field]").length === 3,
     );
     await page.locator("button::-p-text(全部属性)").click();
+
+    // 常驻对比：触屏 / 键盘也能持续看主题原样
+    const previewBackground = () =>
+      page.$eval(
+        ".theme-preview-content > section",
+        (element) => getComputedStyle(element).backgroundColor,
+      );
+    assert.equal(await previewBackground(), "rgb(171, 205, 239)");
+    await page.locator("button::-p-text(对比原样)").click();
+    await page.waitForFunction(() => document.body.innerText.includes("主题原样"));
+    assert.equal(
+      await previewBackground(),
+      "rgb(255, 254, 251)",
+      "对比中应使用主题原始背景",
+    );
+    await page.locator("button::-p-text(退出对比)").click();
+    await page.waitForFunction(() => !document.body.innerText.includes("主题原样"));
+    assert.equal(
+      await previewBackground(),
+      "rgb(171, 205, 239)",
+      "退出对比应回到当前微调",
+    );
 
     // F05：粘贴带首尾空格的颜色，字段、最近颜色、预览和刷新后必须一致
     const colorInput = "input[aria-label='文字颜色色值']";
