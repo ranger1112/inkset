@@ -40,7 +40,11 @@ async function copy(page: Page) {
   const copiedLabel = await page.evaluate(() =>
     [...document.querySelectorAll("button")].find(button => button.textContent?.includes("已复制"))?.textContent ?? "",
   );
-  assert.match(copiedLabel, /列表转段落|表格内联/, "复制反馈应说明公众号不支持而转换的内容");
+  assert.match(
+    copiedLabel,
+    /列表已转为段落|表格已应用内联样式/,
+    "复制反馈应说明公众号不支持而转换的内容",
+  );
   await page.evaluate(() => {
     document.getElementById("region-paste")?.remove();
     const target = document.createElement("div");
