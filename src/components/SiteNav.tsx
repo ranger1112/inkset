@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { UserIcon } from "@/components/icons";
 import type { PublicUser } from "@/lib/auth/session";
@@ -30,6 +30,7 @@ export function SiteNav({
   onLoginClick?: (event: React.MouseEvent<HTMLAnchorElement>) => boolean;
 } = {}) {
   const pathname = usePathname();
+  const router = useRouter();
   const [user, setUser] = useState<PublicUser | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -94,7 +95,18 @@ export function SiteNav({
       <Link
         href={loginHref}
         onClick={(event) => {
-          if (onLoginClick && onLoginClick(event) === false) event.preventDefault();
+          if (onLoginClick && onLoginClick(event) === false) {
+            event.preventDefault();
+            return;
+          }
+          // 注册 / 找回等页面由站头自己跳转时，要把地址里的 next 一起带到登录页。
+          if (loginHref === "/login") {
+            const next = new URL(window.location.href).searchParams.get("next");
+            if (next) {
+              event.preventDefault();
+              router.push(`/login?next=${encodeURIComponent(next)}`);
+            }
+          }
         }}
         aria-label="登录"
         title="登录"
