@@ -373,14 +373,14 @@ async function main() {
       );
     assert.equal(await previewBackground(), "rgb(171, 205, 239)");
     await page.locator("button[aria-label='对比原样']").click();
-    await page.waitForFunction(() => document.body.innerText.includes("主题原样"));
+    await page.waitForFunction(() => document.body.innerText.includes("查看原样"));
     assert.equal(
       await previewBackground(),
       "rgb(255, 254, 251)",
       "对比中应使用主题原始背景",
     );
     await page.locator("button[aria-label='对比原样']").click();
-    await page.waitForFunction(() => !document.body.innerText.includes("主题原样"));
+    await page.waitForFunction(() => !document.body.innerText.includes("查看原样"));
     assert.equal(
       await previewBackground(),
       "rgb(171, 205, 239)",

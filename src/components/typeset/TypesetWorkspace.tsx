@@ -1137,7 +1137,7 @@ export function TypesetWorkspace({
   return (
     // 桌面端整页占满视口、自身不滚动，滚动交给三栏各自处理；
     // 小屏（< lg）退回整页自然滚动，底部留出视图切换栏的高度。
-    <div className="typeset-shell flex flex-col pb-16 lg:h-[100dvh] lg:pb-0">
+    <div className="typeset-shell flex min-h-[100dvh] flex-col pb-16 lg:h-[100dvh] lg:min-h-0 lg:pb-0">
       {/* 合并后的顶栏：品牌、返回、主题与全部工作台动作都在一条上 */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-3 py-2 sm:px-5 sm:py-2.5">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
@@ -1546,7 +1546,25 @@ export function TypesetWorkspace({
           }`}
         >
           <div className="relative min-h-0 flex-1">
-            {pickHint ? (
+            {pickMode ? (
+              <div className="absolute left-3 top-2 z-10 flex max-w-[calc(100%-11rem)] flex-col items-start gap-1">
+                <button
+                  type="button"
+                  onClick={togglePickMode}
+                  className="border border-rule bg-foreground px-2 py-1 text-[11px] font-medium text-background transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                >
+                  正在点选 · 退出
+                </button>
+                {pickHint ? (
+                  <p
+                    role="status"
+                    className="pointer-events-none border border-[#dcc3a0] bg-background/90 px-2 py-1 text-[11px] leading-4 text-[#8a6423]"
+                  >
+                    {pickHint}
+                  </p>
+                ) : null}
+              </div>
+            ) : pickHint ? (
               <p
                 role="status"
                 className="pointer-events-none absolute left-3 top-2 z-10 max-w-[calc(100%-5.5rem)] border border-[#dcc3a0] bg-background/90 px-2 py-1 text-[11px] leading-4 text-[#8a6423]"
@@ -1555,9 +1573,22 @@ export function TypesetWorkspace({
               </p>
             ) : null}
             {compareActive ? (
-              <span className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 border border-rule bg-background/90 px-2 py-0.5 text-[10px] font-medium text-foreground">
-                主题原样
-              </span>
+              compareLocked ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    capturePreviewAnchor();
+                    setCompareLocked(false);
+                  }}
+                  className="absolute left-1/2 top-2 z-10 -translate-x-1/2 whitespace-nowrap border border-rule bg-foreground px-2 py-1 text-[10px] font-medium text-background transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                >
+                  查看原样 · 返回微调
+                </button>
+              ) : (
+                <span className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 border border-rule bg-background/90 px-2 py-0.5 text-[10px] font-medium text-foreground">
+                  主题原样
+                </span>
+              )
             ) : null}
             <div className="absolute right-3 top-2 z-10 flex items-center gap-1">
               <select
@@ -1757,7 +1788,9 @@ export function TypesetWorkspace({
               {activeVariant ? "保存到我的风格" : "存成我的风格"}
             </button>
             <p className="mt-1.5 text-[11px] leading-4 text-muted">
-              {user ? "保存后可继续编辑或投稿到画廊" : "未登录：结果暂存在这台设备"}
+              {user
+                ? "只保存样式，不含正文；之后可继续编辑或投稿到画廊"
+                : "只保存样式，不含正文；未登录时暂存在这台设备"}
             </p>
           </div>
 
