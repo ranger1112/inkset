@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { copyRichHtml } from "@/lib/clipboard";
-import { CheckIcon } from "@/components/icons";
+import { CheckIcon, CopyIcon } from "@/components/icons";
 
 const labels = {
   idle: "复制到公众号",
@@ -76,7 +76,7 @@ export function ClipboardButton({
           : "border-rule bg-foreground text-background hover:bg-accent-strong"
       } ${className}`}
     >
-      {copied ? <CheckIcon className="h-4 w-4" /> : null}
+      {copied ? <CheckIcon className="h-4 w-4" /> : <CopyIcon className="h-4 w-4" />}
       {text}
     </button>
   );

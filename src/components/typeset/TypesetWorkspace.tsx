@@ -5,10 +5,12 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { ClipboardButton } from "@/components/ClipboardButton";
+import { IconButton } from "@/components/IconButton";
 import { LoginDialog } from "@/components/auth/LoginDialog";
 import { SiteNav } from "@/components/SiteNav";
 import { ThemeFavoriteButton } from "@/components/ThemeFavoriteButton";
 import { ThemePreview } from "@/components/ThemePreview";
+import { ThemePicker } from "@/components/typeset/ThemePicker";
 import { TokenEditor, type TokenGroup } from "@/components/typeset/TokenEditor";
 import { COLUMN_LIMITS, useColumnResize } from "@/components/typeset/useColumnResize";
 import {
@@ -21,7 +23,23 @@ import {
   writeStorage,
   type CloudDraft,
 } from "@/components/typeset/useArticleDraft";
-import { ChevronLeftIcon } from "@/components/icons";
+import {
+  ChevronLeftIcon,
+  CompareIcon,
+  CrosshairIcon,
+  EyeIcon,
+  LocateIcon,
+  PanelRightIcon,
+  PencilIcon,
+  PointerIcon,
+  RedoIcon,
+  RotateCcwIcon,
+  SaveIcon,
+  SlidersIcon,
+  TrashIcon,
+  UndoIcon,
+  XIcon,
+} from "@/components/icons";
 import { renderMarkdown } from "@/lib/render";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
 import { stableStringify } from "@/lib/stable-json";
@@ -1101,9 +1119,12 @@ export function TypesetWorkspace({
             <span className="hidden sm:inline">返回画廊</span>
           </Link>
           <span className="hidden h-4 w-px shrink-0 bg-line sm:block" />
-          <h1 className="display truncate text-base font-bold tracking-tight">
-            {theme.name}
-          </h1>
+          <ThemePicker
+            current={{ slug: theme.slug, name: theme.name }}
+            themes={themes}
+            disabled={!ready || switching || conflict || unavailable}
+            onSelect={(slug) => void switchTheme(slug)}
+          />
           {theme.status !== "published" ? (
             <span
               className={`hidden shrink-0 px-2 py-0.5 text-[10px] sm:inline ${
@@ -1129,53 +1150,19 @@ export function TypesetWorkspace({
 
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
           {/* 1024–1279px：样式面板放不下第三栏，改成抽屉 */}
-          <button
-            type="button"
-            onClick={() => setStylesOpen((open) => !open)}
-            aria-expanded={stylesOpen}
-            aria-controls="typeset-token-panel"
-            className={`hidden h-9 shrink-0 items-center border px-3 text-xs transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent lg:inline-flex xl:hidden ${
-              stylesOpen
-                ? "border-rule bg-foreground text-background"
-                : "border-line text-ink-soft hover:border-rule hover:text-foreground"
-            }`}
-          >
-            样式
-          </button>
-
-          {/* xl 以上：第三栏可以收起/展开 */}
-          <button
-            type="button"
-            onClick={() => setTokensCollapsed((collapsed) => !collapsed)}
-            aria-label={tokensCollapsed ? "展开样式面板" : "收起样式面板"}
-            aria-expanded={!tokensCollapsed}
-            aria-controls="typeset-token-panel"
-            className={`hidden h-9 shrink-0 items-center border px-3 text-xs transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent xl:inline-flex ${
-              tokensCollapsed
-                ? "border-line text-ink-soft hover:border-rule hover:text-foreground"
-                : "border-rule bg-foreground text-background"
-            }`}
-          >
-            {tokensCollapsed ? "样式" : "收起样式"}
-          </button>
-
-          {/* 换主题：内容跟着走，只换渲染皮肤 */}
-          {themes.length > 1 ? (
-            <select
-              value={theme.slug}
-              onChange={(event) => void switchTheme(event.target.value)}
-              disabled={!ready || switching || conflict || unavailable}
-              aria-label="切换主题"
-              title="换一个主题渲染这篇内容"
-              className="h-9 max-w-[9rem] shrink-0 border border-line bg-background px-2 text-xs text-ink-soft outline-none transition focus:border-accent disabled:opacity-50"
+          <span className="hidden lg:inline-flex xl:hidden">
+            <IconButton
+              onClick={() => setStylesOpen((open) => !open)}
+              aria-expanded={stylesOpen}
+              aria-controls="typeset-token-panel"
+              label={stylesOpen ? "关闭样式面板" : "打开样式面板"}
+              hint={stylesOpen ? "关闭样式面板" : "打开样式面板"}
+              active={stylesOpen}
             >
-              {themes.map((item) => (
-                <option key={item.slug} value={item.slug}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          ) : null}
+              <SlidersIcon className="h-4 w-4" />
+            </IconButton>
+          </span>
+
 
           {theme.status === "published" ? (
             <ThemeFavoriteButton
@@ -1194,9 +1181,9 @@ export function TypesetWorkspace({
               disabled={!history.past.length}
               aria-label="撤销样式修改"
               title="撤销样式修改"
-              className="h-9 w-9 text-base leading-none text-ink-soft transition hover:bg-card hover:text-foreground disabled:opacity-30"
+              className="inline-flex h-9 w-9 items-center justify-center text-ink-soft transition hover:bg-card hover:text-foreground disabled:opacity-30"
             >
-              ↶
+              <UndoIcon className="h-4 w-4" />
             </button>
             <span className="w-px bg-line" />
             <button
@@ -1205,70 +1192,72 @@ export function TypesetWorkspace({
               disabled={!history.future.length}
               aria-label="重做样式修改"
               title="重做样式修改"
-              className="h-9 w-9 text-base leading-none text-ink-soft transition hover:bg-card hover:text-foreground disabled:opacity-30"
+              className="inline-flex h-9 w-9 items-center justify-center text-ink-soft transition hover:bg-card hover:text-foreground disabled:opacity-30"
             >
-              ↷
+              <RedoIcon className="h-4 w-4" />
             </button>
           </div>
 
           {dirty ? (
-            <button
-              type="button"
-              onPointerDown={(event) => {
-                event.currentTarget.setPointerCapture(event.pointerId);
-                setCompareOriginal(true);
-              }}
-              onPointerUp={() => setCompareOriginal(false)}
-              onPointerCancel={() => setCompareOriginal(false)}
-              onLostPointerCapture={() => setCompareOriginal(false)}
-              onKeyDown={(event) => {
-                if (event.key === " " || event.key === "Enter") {
-                  event.preventDefault();
+            <span className="hidden lg:inline-flex">
+              <IconButton
+                onPointerDown={(event) => {
+                  event.currentTarget.setPointerCapture(event.pointerId);
                   setCompareOriginal(true);
-                }
-              }}
-              onKeyUp={() => setCompareOriginal(false)}
-              onBlur={() => setCompareOriginal(false)}
-              aria-pressed={compareOriginal}
-              title="按住对比主题原始样式"
-              className="hidden h-9 shrink-0 select-none items-center border border-line px-2 text-[11px] text-muted transition hover:border-rule hover:text-foreground lg:inline-flex"
-            >
-              {compareOriginal ? "原样中" : "按住看原样"}
-            </button>
+                }}
+                onPointerUp={() => setCompareOriginal(false)}
+                onPointerCancel={() => setCompareOriginal(false)}
+                onLostPointerCapture={() => setCompareOriginal(false)}
+                onKeyDown={(event) => {
+                  if (event.key === " " || event.key === "Enter") {
+                    event.preventDefault();
+                    setCompareOriginal(true);
+                  }
+                }}
+                onKeyUp={() => setCompareOriginal(false)}
+                onBlur={() => setCompareOriginal(false)}
+                aria-pressed={compareOriginal}
+                label="按住看原样"
+                hint={compareOriginal ? "原样预览中，松开恢复" : "按住查看主题原始样式"}
+                active={compareOriginal}
+              >
+                <EyeIcon className="h-4 w-4" />
+              </IconButton>
+            </span>
           ) : null}
 
-          <button
+          <IconButton
             ref={pickToggleRef}
-            type="button"
             onClick={togglePickMode}
             aria-pressed={pickMode}
-            title="在预览中点选元素，直接跳到对应样式设置"
-            className={`inline-flex h-9 shrink-0 items-center border px-2 text-[11px] transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+            label="点选样式"
+            hint={
               pickMode
-                ? "border-rule bg-foreground font-medium text-background"
-                : "border-line text-muted hover:border-rule hover:text-foreground"
-            }`}
+                ? "退出点选"
+                : "在预览中点选元素，直接跳到对应样式设置"
+            }
+            active={pickMode}
           >
-            {pickMode ? "退出点选" : "点选样式"}
-          </button>
+            <PointerIcon className="h-4 w-4" />
+          </IconButton>
 
-          <button
-            type="button"
+          <IconButton
             disabled={!dirty}
             onClick={() => {
               capturePreviewAnchor();
               setCompareLocked((locked) => !locked);
             }}
             aria-pressed={compareLocked}
-            title="常驻对比主题原始样式，适合触屏和键盘"
-            className={`inline-flex h-9 shrink-0 items-center border px-2 text-[11px] transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40 ${
+            label="对比原样"
+            hint={
               compareLocked
-                ? "border-rule bg-foreground font-medium text-background"
-                : "border-line text-muted hover:border-rule hover:text-foreground"
-            }`}
+                ? "退出对比"
+                : "常驻对比主题原始样式，适合触屏和键盘"
+            }
+            active={compareLocked}
           >
-            {compareLocked ? "退出对比" : "对比原样"}
-          </button>
+            <CompareIcon className="h-4 w-4" />
+          </IconButton>
 
           {/* 复制是全局主操作，始终放在顶栏；移动端顶栏会自然换行 */}
           <ClipboardButton html={html} compact />
@@ -1289,15 +1278,20 @@ export function TypesetWorkspace({
                 >
                   {saveLabel}
                 </span>
-                <button
-                  type="button"
+                <IconButton
                   onClick={() => void persistDraft()}
-                  disabled={unavailable || conflict || switching || saveState === "saving" || !dirtyMarkdown}
-                  title="保存草稿（Ctrl/Cmd + S）"
-                  className="h-9 shrink-0 border border-line px-2.5 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
+                  disabled={
+                    unavailable ||
+                    conflict ||
+                    switching ||
+                    saveState === "saving" ||
+                    !dirtyMarkdown
+                  }
+                  label="保存草稿"
+                  hint="保存草稿（Ctrl/Cmd + S）"
                 >
-                  保存
-                </button>
+                  <SaveIcon className="h-4 w-4" />
+                </IconButton>
               </span>
             ) : null}
           </div>
@@ -1362,62 +1356,70 @@ export function TypesetWorkspace({
           />
 
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-4 py-2.5">
-            <button
-              type="button"
+            <IconButton
               disabled={!ready || switching || conflict}
               onClick={() => changeMarkdown(SAMPLE_MARKDOWN, "replace")}
-              className="inline-flex min-h-9 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              label="恢复示例正文"
+              hint="恢复示例"
             >
-              恢复示例
-            </button>
-            <button
-              type="button"
+              <RotateCcwIcon className="h-4 w-4" />
+            </IconButton>
+            <IconButton
               disabled={!ready || switching || conflict}
               onClick={() => changeMarkdown("", "replace")}
-              className="inline-flex min-h-9 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              label="清空正文"
+              hint="清空正文"
+              tone="danger"
             >
-              清空
-            </button>
+              <TrashIcon className="h-4 w-4" />
+            </IconButton>
             {canUndo ? (
-              <button
-                type="button"
+              <IconButton
                 disabled={!ready || switching || conflict}
                 onClick={() => changeMarkdown("", "undo")}
-                title="恢复上次替换前的正文"
-                className="inline-flex min-h-9 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                label="撤销整篇替换"
+                hint="恢复上次替换前的正文"
               >
-                撤销
-              </button>
+                <UndoIcon className="h-4 w-4" />
+              </IconButton>
             ) : null}
-            <button
-              type="button"
-              onClick={() => {
-                const next = !followPreview;
-                setFollowPreview(next);
-                setFollowPaused(false);
-                if (next) requestAnimationFrame(() => followCaretIntoPreview(true));
-              }}
-              aria-pressed={followPreview}
-              title="编辑时让预览跟随当前段落；手动滚动预览会暂停"
-              className={`hidden min-h-9 items-center border px-3 text-xs transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent lg:inline-flex ${
-                followPreview
-                  ? "border-rule bg-foreground text-background"
-                  : "border-line text-ink-soft hover:border-rule hover:text-foreground"
-              }`}
-            >
-              {followPreview ? (followPaused ? "跟随已暂停" : "跟随编辑中") : "预览跟随"}
-            </button>
+            <span className="hidden lg:inline-flex">
+              <IconButton
+                className="relative"
+                onClick={() => {
+                  const next = !followPreview;
+                  setFollowPreview(next);
+                  setFollowPaused(false);
+                  if (next) requestAnimationFrame(() => followCaretIntoPreview(true));
+                }}
+                aria-pressed={followPreview}
+                label="预览跟随"
+                hint={
+                  followPreview
+                    ? followPaused
+                      ? "预览跟随已暂停，点击回到编辑位置"
+                      : "关闭预览跟随"
+                    : "编辑时让预览跟随当前段落；手动滚动预览会暂停"
+                }
+                active={followPreview}
+              >
+                <CrosshairIcon className="h-4 w-4" />
+                {followPreview && followPaused ? (
+                  <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#b7791f]" />
+                ) : null}
+              </IconButton>
+            </span>
             {followPreview && followPaused ? (
-              <button
-                type="button"
+              <IconButton
                 onClick={() => {
                   setFollowPaused(false);
                   requestAnimationFrame(() => followCaretIntoPreview(true));
                 }}
-                className="inline-flex min-h-9 items-center border border-line px-3 text-xs text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                label="回到编辑位置"
+                hint="恢复跟随并回到当前编辑段落"
               >
-                回到编辑位置
-              </button>
+                <LocateIcon className="h-4 w-4" />
+              </IconButton>
             ) : null}
             <span
               role="status"
@@ -1611,14 +1613,14 @@ export function TypesetWorkspace({
           {/* 只有 1024–1279px 的抽屉需要一个关闭入口；xl 用顶栏收起，小屏用底部切换 */}
           <div className="hidden shrink-0 items-center justify-between border-b border-line px-4 py-2 lg:flex xl:hidden">
             <span className="eyebrow">样式设置</span>
-            <button
-              type="button"
+            <IconButton
+              size="sm"
+              variant="ghost"
               onClick={() => setStylesOpen(false)}
-              aria-label="关闭样式抽屉"
-              className="min-h-8 px-1 text-xs text-muted transition hover:text-foreground"
+              label="关闭样式抽屉"
             >
-              收起
-            </button>
+              <XIcon className="h-4 w-4" />
+            </IconButton>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto">
@@ -1628,6 +1630,12 @@ export function TypesetWorkspace({
               onChange={updateTokens}
               onResetGroup={resetGroup}
               changedGroups={changedGroups}
+              onCollapse={() => {
+                setTokensCollapsed(true);
+                requestAnimationFrame(() =>
+                  document.querySelector<HTMLButtonElement>("#style-expand")?.focus(),
+                );
+              }}
             />
           </div>
 
@@ -1640,9 +1648,10 @@ export function TypesetWorkspace({
                 onClick={undoStyles}
                 disabled={!history.past.length}
                 aria-label="撤销样式修改"
-                className="h-9 flex-1 text-xs text-ink-soft transition hover:bg-card hover:text-foreground disabled:opacity-30"
+                title="撤销样式修改"
+                className="inline-flex h-9 flex-1 items-center justify-center text-ink-soft transition hover:bg-card hover:text-foreground disabled:opacity-30"
               >
-                ↶ 撤销
+                <UndoIcon className="h-4 w-4" />
               </button>
               <span className="w-px bg-line" />
               <button
@@ -1651,9 +1660,10 @@ export function TypesetWorkspace({
                 onClick={redoStyles}
                 disabled={!history.future.length}
                 aria-label="重做样式修改"
-                className="h-9 flex-1 text-xs text-ink-soft transition hover:bg-card hover:text-foreground disabled:opacity-30"
+                title="重做样式修改"
+                className="inline-flex h-9 flex-1 items-center justify-center text-ink-soft transition hover:bg-card hover:text-foreground disabled:opacity-30"
               >
-                ↷ 重做
+                <RedoIcon className="h-4 w-4" />
               </button>
             </div>
             {styleNotice ? (
@@ -1724,6 +1734,28 @@ export function TypesetWorkspace({
             onClick={() => setStylesOpen(false)}
             className="typeset-drawer-backdrop"
           />
+        ) : null}
+
+        {/* 收起第三栏后，右侧贴边留一个拉手；只在 xl 宽屏出现 */}
+        {tokensCollapsed ? (
+          <button
+            id="style-expand"
+            data-style-expand
+            type="button"
+            aria-label="展开样式面板"
+            aria-expanded={false}
+            aria-controls="typeset-token-panel"
+            title="展开样式面板"
+            onClick={() => {
+              setTokensCollapsed(false);
+              requestAnimationFrame(() =>
+                document.querySelector<HTMLButtonElement>("#style-collapse")?.focus(),
+              );
+            }}
+            className="absolute right-0 top-1/2 z-30 hidden h-20 w-7 -translate-y-1/2 items-center justify-center border border-r-0 border-line bg-card text-ink-soft shadow-lift transition hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent xl:flex"
+          >
+            <PanelRightIcon collapsed className="h-4 w-4" />
+          </button>
         ) : null}
       </div>
 
@@ -1816,23 +1848,24 @@ export function TypesetWorkspace({
       >
         {(
           [
-            ["editor", "正文"],
-            ["preview", "预览"],
-            ["tokens", "样式"],
+            ["editor", "正文", PencilIcon],
+            ["preview", "预览", EyeIcon],
+            ["tokens", "样式", SlidersIcon],
           ] as const
-        ).map(([view, label]) => (
+        ).map(([view, label, Icon]) => (
           <button
             key={view}
             type="button"
             onClick={() => switchMobileView(view)}
             aria-pressed={mobileView === view}
-            className={`min-h-12 border-t-2 text-xs font-medium transition ${
+            className={`flex min-h-12 flex-col items-center justify-center gap-0.5 border-t-2 text-xs font-medium transition ${
               mobileView === view
                 ? "border-accent text-foreground"
                 : "border-transparent text-ink-soft hover:text-foreground"
             }`}
           >
-            {label}
+            <Icon className="h-4 w-4" />
+            <span>{label}</span>
           </button>
         ))}
       </nav>

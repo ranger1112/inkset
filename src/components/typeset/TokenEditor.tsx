@@ -1,8 +1,15 @@
 "use client";
 
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { IconButton } from "@/components/IconButton";
 import { LengthInput } from "@/components/LengthInput";
 import { RegionSpacingEditor } from "@/components/RegionSpacingEditor";
+import {
+  FilterIcon,
+  ListIcon,
+  PanelRightIcon,
+  RotateCcwIcon,
+} from "@/components/icons";
 import { applyBodyStyle, resolveBodyStyle } from "@/lib/body-style";
 import {
   diffStyleFields,
@@ -65,6 +72,8 @@ type Props = {
   onResetGroup?: (group: TokenGroup) => void;
   /** 每组的已修改状态：用来显示重置入口。 */
   changedGroups?: Partial<Record<TokenGroup, boolean>>;
+  /** xl 宽屏收起第三栏；收起后由网格边缘的拉手重新展开。 */
+  onCollapse?: () => void;
 };
 
 function ColorInput({
@@ -213,9 +222,9 @@ function Group({
                 event.stopPropagation();
                 onReset();
               }}
-              className="grid h-6 w-6 place-items-center text-sm text-accent transition hover:text-accent-strong"
+              className="grid h-6 w-6 place-items-center text-accent transition hover:text-accent-strong"
             >
-              ↺
+              <RotateCcwIcon className="h-3.5 w-3.5" />
             </button>
           ) : null}
           <span aria-hidden className="text-[10px] text-muted">
@@ -236,6 +245,7 @@ export function TokenEditor({
   onChange,
   onResetGroup,
   changedGroups,
+  onCollapse,
 }: Props) {
   const [mode, setMode] = useState<"all" | "modified">("all");
   const allRef = useRef<HTMLButtonElement>(null);
@@ -286,32 +296,64 @@ export function TokenEditor({
             <button
               ref={allRef}
               type="button"
+              data-style-mode="all"
+              aria-label="全部属性"
+              title="全部属性"
               aria-pressed={mode === "all"}
               onClick={() => setMode("all")}
-              className={`min-h-8 px-3 transition ${
+              className={`inline-flex h-8 w-8 items-center justify-center transition ${
                 mode === "all"
-                  ? "bg-foreground font-medium text-background"
-                  : "text-ink-soft hover:text-foreground"
+                  ? "bg-foreground text-background"
+                  : "text-ink-soft hover:bg-card hover:text-foreground"
               }`}
             >
-              全部属性
+              <ListIcon className="h-4 w-4" />
             </button>
             <span className="w-px bg-line" />
             <button
               ref={modifiedRef}
               type="button"
+              data-style-mode="modified"
+              aria-label={`只看已修改，共 ${diffs.length} 项`}
+              title="只看已修改"
               aria-pressed={mode === "modified"}
               onClick={() => setMode("modified")}
-              className={`min-h-8 px-3 transition ${
+              className={`relative inline-flex h-8 w-8 items-center justify-center transition ${
                 mode === "modified"
-                  ? "bg-foreground font-medium text-background"
-                  : "text-ink-soft hover:text-foreground"
+                  ? "bg-foreground text-background"
+                  : "text-ink-soft hover:bg-card hover:text-foreground"
               }`}
             >
-              已修改 <span className="font-mono">{diffs.length}</span>
+              <FilterIcon className="h-4 w-4" />
+              {diffs.length ? (
+                <span
+                  aria-hidden
+                  className="absolute -right-1 -top-1 min-w-4 border border-card bg-accent px-1 text-center font-mono text-[9px] leading-4 text-background"
+                >
+                  {diffs.length}
+                </span>
+              ) : null}
             </button>
           </div>
-          <span className="text-[11px] text-muted">按当前主题原值计算</span>
+          <div className="flex items-center gap-2">
+            <span className="hidden text-[11px] text-muted sm:inline">
+              按当前主题原值计算
+            </span>
+            {onCollapse ? (
+              <span className="hidden xl:inline-flex">
+                <IconButton
+                  id="style-collapse"
+                  size="sm"
+                  variant="ghost"
+                  onClick={onCollapse}
+                  label="收起样式面板"
+                  hint="收起样式面板，把宽度让给正文和预览"
+                >
+                  <PanelRightIcon className="h-4 w-4" />
+                </IconButton>
+              </span>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -339,15 +381,15 @@ export function TokenEditor({
                         <span className="text-foreground">{diff.to}</span>
                       </p>
                     </div>
-                    <button
-                      type="button"
+                    <IconButton
+                      size="sm"
                       data-reset-field={diff.field.id}
-                      aria-label={`恢复${diff.field.label}`}
+                      label={`恢复${diff.field.label}`}
+                      hint={`恢复${diff.field.label}到主题原值`}
                       onClick={() => resetField(diff, index)}
-                      className="min-h-8 shrink-0 border border-line px-2 text-[11px] text-ink-soft transition hover:border-rule hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                     >
-                      恢复
-                    </button>
+                      <RotateCcwIcon className="h-3.5 w-3.5" />
+                    </IconButton>
                   </div>
                 </div>
               );
