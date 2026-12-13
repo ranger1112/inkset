@@ -236,7 +236,9 @@ async function checkSpacing(browser: Browser, fallback: boolean) {
     assert.equal(await value(page, "图片上间距"), "0", "从 auto 切换应从 0 开始而非伪造 16px");
     await page.locator("button::-p-text(恢复原样)").click();
     await page.waitForFunction(() => localStorage.getItem("inkset:typeset-variant") === null);
-    await page.select('select[aria-label="切换主题"]', "paper-minimal");
+    await page.locator("button[data-theme-picker]").click();
+    await page.waitForSelector("[role='option'][data-theme-slug='paper-minimal']");
+    await page.locator("[role='option'][data-theme-slug='paper-minimal']").click();
     await page.waitForFunction(() => location.pathname === "/typeset/paper-minimal");
     await page.waitForSelector('select[aria-label="间距区域"]');
     assert.equal(await value(page, "H2 标题上间距"), "40");

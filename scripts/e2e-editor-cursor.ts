@@ -133,8 +133,12 @@ async function checkFollowPreview(browser: import("puppeteer-core").Browser) {
       localStorage.getItem("inkset:draft")?.includes("第 90 段"),
     );
 
-    await page.locator("button::-p-text(预览跟随)").click();
-    await page.waitForFunction(() => document.body.innerText.includes("跟随编辑中"));
+    await page.locator("button[aria-label='预览跟随']").click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector("button[aria-label='预览跟随']")?.getAttribute("aria-pressed") ===
+        "true",
+    );
     const placeCaret = async (marker: string) => {
       await page.$eval(
         "textarea[aria-label='Markdown 正文']",
@@ -189,7 +193,9 @@ async function checkFollowPreview(browser: import("puppeteer-core").Browser) {
         (element as HTMLElement).scrollTop = 0;
       },
     );
-    await page.waitForFunction(() => document.body.innerText.includes("回到编辑位置"));
+    await page.waitForFunction(
+      () => document.querySelector("button[aria-label='回到编辑位置']") !== null,
+    );
     await placeCaret("第 80 段");
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.equal(
@@ -201,7 +207,7 @@ async function checkFollowPreview(browser: import("puppeteer-core").Browser) {
       "暂停跟随后编辑光标不应拉回预览",
     );
 
-    await page.locator("button::-p-text(回到编辑位置)").click();
+    await page.locator("button[aria-label='回到编辑位置']").click();
     await page.waitForFunction(() => {
       const container = document.querySelector<HTMLElement>(
         "[data-typeset-panel='preview'] .overflow-y-auto",
@@ -217,7 +223,7 @@ async function checkFollowPreview(browser: import("puppeteer-core").Browser) {
     assert.ok(await inPreview("第 80 段"), "恢复跟随后应定位原段落");
 
     // 点选二级标题后修改字号，应影响全文二级标题而不动正文
-    await page.locator("button::-p-text(点选样式)").click();
+    await page.locator("button[aria-label='点选样式']").click();
     await page.$eval(".theme-preview-content h2", (element) =>
       (element as HTMLElement).click(),
     );

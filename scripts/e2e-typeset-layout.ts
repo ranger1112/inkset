@@ -55,14 +55,20 @@ async function checkDesktop(browser: Browser) {
     assert.ok(text.includes("返回画廊"), "合并顶栏应包含返回画廊");
     assert.equal(await columns(page), 5, "1500px 应显示三栏");
 
-    await page.locator("button::-p-text(收起样式)").click();
+    await page.locator("button[aria-label='收起样式面板']").click();
     await page.waitForFunction(
       () => getComputedStyle(document.querySelector("#typeset-token-panel")!).display === "none",
     );
     assert.equal(await columns(page), 3, "收起样式后应回到两栏");
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute("aria-label") === "展开样式面板",
+    );
     await page.locator("button[aria-label='展开样式面板']").click();
     await page.waitForFunction(
       () => getComputedStyle(document.querySelector("#typeset-token-panel")!).display === "flex",
+    );
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute("aria-label") === "收起样式面板",
     );
     assert.equal(await columns(page), 5, "重新展开应恢复三栏");
 
@@ -94,7 +100,7 @@ async function checkDesktop(browser: Browser) {
     );
 
     // 点选样式：点中二级标题，只展开标题组并聚焦对应字段
-    await page.locator("button::-p-text(点选样式)").click();
+    await page.locator("button[aria-label='点选样式']").click();
     const heading = await page.$(".theme-preview-content h2");
     assert.ok(heading, "预览中应有二级标题");
     await heading.click();
@@ -117,7 +123,7 @@ async function checkDesktop(browser: Browser) {
     await page.waitForFunction(() => !document.querySelector("[data-picked]"));
     assert.ok(
       await page.evaluate(() =>
-        document.activeElement?.textContent?.includes("点选样式"),
+        document.activeElement?.getAttribute("aria-label") === "点选样式",
       ),
       "退出点选后焦点应回到模式开关",
     );
@@ -198,7 +204,7 @@ async function checkMedium(browser: Browser) {
       );
       assert.ok(editorHeight > 300, `编辑框不应被压扁，实际 ${editorHeight}`);
 
-      await page.locator("button[aria-controls='typeset-token-panel']:not([aria-label])").click();
+      await page.locator("button[aria-label='打开样式面板']").click();
       await page.waitForFunction(
         () => getComputedStyle(document.querySelector("#typeset-token-panel")!).display === "flex",
       );
@@ -263,6 +269,18 @@ async function checkMobile(browser: Browser) {
     assert.ok(mobilePaper.width < 390, `390px 视口纸面应小于 390px，实际 ${mobilePaper.width}`);
     assert.equal(mobilePaper.label, `${mobilePaper.width}px`, "预览宽度标注应取实测值");
 
+    // 手机端主题下拉也不能顶出视口
+    await page.locator("button[data-theme-picker]").click();
+    const pickerBox = await page.$eval("[role='listbox']", (element) => {
+      const rect = element.getBoundingClientRect();
+      return { left: rect.left, right: rect.right };
+    });
+    assert.ok(
+      pickerBox.left >= 0 && pickerBox.right <= 390,
+      `主题下拉应完整落在 390px 视口内，实际 ${pickerBox.left}–${pickerBox.right}`,
+    );
+    await page.keyboard.press("Escape");
+
     // 固定 430px 排版，窄屏只缩放显示比例
     await page.select("select[aria-label='预览宽度']", "430");
     await page.waitForFunction(() => {
@@ -313,7 +331,7 @@ async function checkMobile(browser: Browser) {
 
     // 手机端「仅看已修改」+ 单项恢复后焦点回到筛选按钮
     await page.locator("[data-mobile-undo]").click();
-    await page.locator("button::-p-text(已修改)").click();
+    await page.locator("button[data-style-mode='modified']").click();
     await page.waitForFunction(() => document.querySelector("[data-reset-field]") !== null);
     const diffField = await page.$eval("[data-reset-field]", (element) =>
       element.getAttribute("data-reset-field"),
@@ -321,16 +339,16 @@ async function checkMobile(browser: Browser) {
     assert.ok(diffField, "手机差异列表应带字段标识");
     await page.locator(`[data-reset-field='${diffField}']`).click();
     await page.waitForFunction(() => document.body.innerText.includes("当前使用主题原样"));
-    await page.waitForFunction(() =>
-      document.activeElement?.textContent?.includes("已修改"),
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute("data-style-mode") === "modified",
     );
     await page.locator("[data-mobile-undo]").click();
     await page.waitForFunction(() => document.querySelector("[data-reset-field]") !== null);
-    await page.locator("button::-p-text(全部属性)").click();
+    await page.locator("button[data-style-mode='all']").click();
 
     // 手机点选后切到样式，返回预览仍停在原段落
     await page.locator("nav[aria-label='排版视图'] button::-p-text(预览)").click();
-    await page.locator("button::-p-text(点选样式)").click();
+    await page.locator("button[aria-label='点选样式']").click();
     await page.evaluate(() => window.scrollTo(0, 600));
     const beforePick = await page.evaluate(
       () =>

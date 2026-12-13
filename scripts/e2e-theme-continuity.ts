@@ -16,6 +16,18 @@ const executablePath = [
 
 assert.ok(executablePath, "请通过 CHROME_PATH 指定 Chrome");
 
+type Page = import("puppeteer-core").Page;
+
+async function switchTheme(page: Page, slug: string) {
+  await page.locator("button[data-theme-picker]").click();
+  const option = `[role="option"][data-theme-slug="${slug}"]`;
+  await page.waitForSelector(option);
+  await page.locator(option).click();
+  await page.waitForFunction(
+    () => document.querySelector("[role='listbox']") === null,
+  );
+}
+
 async function main() {
   const browser = await puppeteer.launch({ executablePath, headless: true });
   const context = await browser.createBrowserContext();
@@ -52,7 +64,23 @@ async function main() {
         ?.includes("#abcdef"),
     );
 
-    await page.select('select[aria-label="切换主题"]', "paper-minimal");
+    // 标题旁的主题选择器支持搜索；Esc 关闭后焦点回到标题，不落到 body。
+    await page.locator("button[data-theme-picker]").click();
+    await page.waitForSelector("[role='listbox']");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(
+      () => document.activeElement?.hasAttribute("data-theme-picker"),
+    );
+    // 输入“纸”后只剩一条，Enter 直接切换。
+    await page.locator("button[data-theme-picker]").click();
+    await page.locator("input[aria-label='搜索并切换主题']").fill("纸");
+    await page.waitForFunction(() => {
+      const options = [...document.querySelectorAll("[role='option']")];
+      return (
+        options.length === 1 && options[0].textContent?.includes("纸感极简")
+      );
+    });
+    await page.keyboard.press("Enter");
     await page.waitForFunction(() => location.pathname === "/typeset/paper-minimal");
     await page.waitForFunction(
       (text) =>
@@ -63,7 +91,7 @@ async function main() {
       "主题切换连续性测试",
     );
 
-    await page.select('select[aria-label="切换主题"]', "vermilion-seal");
+    await switchTheme(page, "vermilion-seal");
     await page.waitForFunction(() => location.pathname === "/typeset/vermilion-seal");
     await page.waitForFunction(
       () =>
@@ -162,7 +190,7 @@ async function main() {
     );
 
     // 仅看已修改：只列差异项，单项恢复后可撤销
-    await page.locator("button::-p-text(已修改)").click();
+    await page.locator("button[data-style-mode='modified']").click();
     await page.waitForFunction(
       () => document.querySelector("[data-reset-field='headings.h1.fontSize']") !== null,
     );
@@ -190,7 +218,7 @@ async function main() {
     await page.waitForFunction(
       () => document.querySelector("[data-reset-field='headings.h1.fontSize']") !== null,
     );
-    await page.locator("button::-p-text(全部属性)").click();
+    await page.locator("button[data-style-mode='all']").click();
     await page.waitForFunction(
       () =>
         (document.querySelector("input[aria-label='一级标题字号']") as HTMLInputElement)?.value ===
@@ -280,11 +308,11 @@ async function main() {
         "#abcdef",
     );
     const modifiedCount = () =>
-      page.$$eval("button", (nodes) =>
-        nodes.find((node) => node.textContent?.includes("已修改"))?.textContent?.match(/\d+/)?.[0] ??
-        "",
+      page.$eval(
+        "button[data-style-mode='modified']",
+        (node) => node.textContent?.match(/\d+/)?.[0] ?? "",
       );
-    await page.locator("button::-p-text(已修改)").click();
+    await page.locator("button[data-style-mode='modified']").click();
     await page.waitForFunction(
       () => document.querySelectorAll("[data-reset-field]").length === 3,
     );
@@ -300,32 +328,33 @@ async function main() {
     );
     assert.equal(await modifiedCount(), "3", "撤销后应回到 3 项");
 
-    await page.select('select[aria-label="切换主题"]', "paper-minimal");
+    await switchTheme(page, "paper-minimal");
     await page.waitForFunction(() => location.pathname === "/typeset/paper-minimal");
     await page.waitForFunction(
       () =>
-        (document.querySelector("select[aria-label='切换主题']") as HTMLSelectElement)?.value ===
-        "paper-minimal",
+        document
+          .querySelector("[data-theme-picker]")
+          ?.getAttribute("data-theme-current") === "paper-minimal",
     );
-    await page.locator("button::-p-text(已修改)").click();
+    await page.locator("button[data-style-mode='modified']").click();
     await page.waitForFunction(() => document.body.innerText.includes("当前使用主题原样"));
     assert.equal(
       await page.$$eval("[data-reset-field]", (nodes) => nodes.length),
       0,
       "换到未微调的主题后差异应清零",
     );
-    await page.select('select[aria-label="切换主题"]', "vermilion-seal");
+    await switchTheme(page, "vermilion-seal");
     await page.waitForFunction(() => location.pathname === "/typeset/vermilion-seal");
     await page.waitForFunction(
       () =>
         (document.querySelector("input[aria-label='一级标题字号']") as HTMLInputElement)?.value ===
         "40",
     );
-    await page.locator("button::-p-text(已修改)").click();
+    await page.locator("button[data-style-mode='modified']").click();
     await page.waitForFunction(
       () => document.querySelectorAll("[data-reset-field]").length === 3,
     );
-    await page.locator("button::-p-text(全部属性)").click();
+    await page.locator("button[data-style-mode='all']").click();
 
     // 常驻对比：触屏 / 键盘也能持续看主题原样
     const previewBackground = () =>
@@ -334,14 +363,14 @@ async function main() {
         (element) => getComputedStyle(element).backgroundColor,
       );
     assert.equal(await previewBackground(), "rgb(171, 205, 239)");
-    await page.locator("button::-p-text(对比原样)").click();
+    await page.locator("button[aria-label='对比原样']").click();
     await page.waitForFunction(() => document.body.innerText.includes("主题原样"));
     assert.equal(
       await previewBackground(),
       "rgb(255, 254, 251)",
       "对比中应使用主题原始背景",
     );
-    await page.locator("button::-p-text(退出对比)").click();
+    await page.locator("button[aria-label='对比原样']").click();
     await page.waitForFunction(() => !document.body.innerText.includes("主题原样"));
     assert.equal(
       await previewBackground(),
@@ -413,7 +442,7 @@ async function main() {
       {},
       fontInput,
     );
-    await page.select('select[aria-label="切换主题"]', "paper-minimal");
+    await switchTheme(page, "paper-minimal");
     await page.waitForFunction(() => location.pathname === "/typeset/paper-minimal");
     await page.locator(fontInput).fill("19");
     await page.keyboard.press("Tab");
@@ -427,8 +456,9 @@ async function main() {
     await page.waitForFunction(() => location.pathname === "/typeset/vermilion-seal");
     await page.waitForFunction(
       () =>
-        (document.querySelector("select[aria-label='切换主题']") as HTMLSelectElement)?.value ===
-        "vermilion-seal",
+        document
+          .querySelector("[data-theme-picker]")
+          ?.getAttribute("data-theme-current") === "vermilion-seal",
     );
     await page.waitForFunction(
       (selector) => (document.querySelector(selector) as HTMLInputElement)?.value === "21",

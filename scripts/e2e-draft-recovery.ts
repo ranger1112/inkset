@@ -123,7 +123,7 @@ async function checkDeletedDraft(ctx: BrowserContext, ownerId: string) {
     await enterText(tab, previous);
     const missing = tab.waitForResponse(r => r.request().method() === "PATCH" &&
       new URL(r.url()).pathname === `/api/drafts/${draft.id}` && r.status() === 404);
-    await clickButton(tab, "清空");
+    await tab.locator("button[aria-label='清空正文']").click();
     await shortcut(tab, "s");
     await missing;
     await tab.reload({ waitUntil: "load" });
@@ -137,7 +137,7 @@ async function checkDeletedDraft(ctx: BrowserContext, ownerId: string) {
     const copyId = new URL(tab.url()).searchParams.get("draft");
     assert.ok(copyId);
     await tab.reload({ waitUntil: "load" });
-    await clickButton(tab, "撤销");
+    await tab.locator("button[aria-label='撤销整篇替换']").click();
     await expectText(tab, previous);
     await tab.waitForFunction(() => document.body.innerText.includes("已同步到云端"));
     assert.equal((await prisma.articleDraft.findUniqueOrThrow({ where: { id: copyId } })).markdown, previous);
@@ -219,19 +219,22 @@ async function main() {
     console.log("PASS 同主题草稿隔离，保存失败的本机正文重开后能同步");
 
     // 两种整篇替换都发生在自动保存之前，恢复点必须包含最后一次键入。
-    for (const [action, replaced] of [["清空", ""], ["恢复示例", SAMPLE_MARKDOWN]]) {
+    for (const [action, replaced, label] of [
+      ["清空", "", "清空正文"],
+      ["恢复示例", SAMPLE_MARKDOWN, "恢复示例正文"],
+    ] as const) {
       const latest = pending + `\n${action}前刚打完的字`;
       await enterText(page, latest);
-      await clickButton(page, action);
+      await page.locator(`button[aria-label='${label}']`).click();
       await expectText(page, replaced);
       await expectSaved(replaced);
       await page.goto(route(b.id), { waitUntil: "load" });
       await expectText(page, second);
       assert.equal(await page.evaluate(() => Array.from(document.querySelectorAll("button"))
-        .some(button => button.textContent?.includes("撤销") && !button.disabled)), false);
+        .some(button => button.getAttribute("aria-label") === "撤销整篇替换" && !button.disabled)), false);
       await page.goto(route(a.id), { waitUntil: "load" });
       await expectText(page, replaced);
-      await clickButton(page, "撤销");
+      await page.locator("button[aria-label='撤销整篇替换']").click();
       await expectText(page, latest);
       await expectSaved(latest);
       console.log(`PASS ${action}并同步后重新打开，仍可撤销并保存原文`);
@@ -287,7 +290,7 @@ async function main() {
     await dropSaveReply(page, "POST", "/api/drafts");
     const newText = "新稿刚输入的最后一句";
     await enterText(page, newText);
-    await clickButton(page, "清空");
+    await page.locator("button[aria-label='清空正文']").click();
     await page.waitForFunction(() => document.body.innerText.includes("保存失败"));
     assert.equal(await prisma.articleDraft.count({ where: { userId: owner.id } }), 3);
     await page.reload({ waitUntil: "load" });
@@ -297,7 +300,7 @@ async function main() {
     assert.ok(createdId);
     assert.equal(await prisma.articleDraft.count({ where: { userId: owner.id } }), 3);
     await page.reload({ waitUntil: "load" });
-    await clickButton(page, "撤销");
+    await page.locator("button[aria-label='撤销整篇替换']").click();
     await expectText(page, newText);
     await page.waitForFunction(() => document.body.innerText.includes("已同步到云端"));
     assert.equal((await prisma.articleDraft.findUniqueOrThrow({ where: { id: createdId } })).markdown, newText);
@@ -354,14 +357,14 @@ async function main() {
     await guestPage.goto(`${base}/typeset/${themeSlug}`, { waitUntil: "load" });
     await expectText(guestPage, SAMPLE_MARKDOWN);
     await enterText(guestPage, "游客刚写下的原稿");
-    await clickButton(guestPage, "清空");
+    await guestPage.locator("button[aria-label='清空正文']").click();
     await guestPage.reload({ waitUntil: "load" });
     await expectText(guestPage, "");
-    await clickButton(guestPage, "撤销");
+    await guestPage.locator("button[aria-label='撤销整篇替换']").click();
     await expectText(guestPage, "游客刚写下的原稿");
     console.log("PASS 游客可恢复空白草稿并撤销替换");
 
-    await clickButton(guestPage, "清空");
+    await guestPage.locator("button[aria-label='清空正文']").click();
     // 现在登录只在需要保存时弹出：800px 视口先切到样式视图，再点保存入口。
     await guestPage.locator("nav[aria-label='排版视图'] button::-p-text(样式)").click();
     await clickButton(guestPage, "存成我的风格");
@@ -374,7 +377,7 @@ async function main() {
     await guestPage.waitForSelector("[role='dialog'][aria-label='保存风格']");
     await guestPage.locator("[role='dialog'][aria-label='保存风格'] button::-p-text(取消)").click();
     await expectText(guestPage, "");
-    await clickButton(guestPage, "撤销");
+    await guestPage.locator("button[aria-label='撤销整篇替换']").click();
     await expectText(guestPage, "游客刚写下的原稿");
     await guestPage.waitForFunction(() => document.body.innerText.includes("已同步到云端"));
     assert.equal(await prisma.articleDraft.count({ where: { userId: owner.id, markdown: "游客刚写下的原稿" } }), 1);
