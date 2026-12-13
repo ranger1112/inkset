@@ -327,7 +327,8 @@ export function TypesetWorkspace({
   const router = useRouter();
   const { markdown, dirty: dirtyMarkdown, ready, canUndo, conflict, unavailable, restored, saveState,
     savedAt, draftError, localSaveFailed, changeMarkdown, resolveConflict, persistDraft, saveAsNew,
-    stageLoginHandoff, loginHref, getLoginHref, guestId, guestDrafts, persistGuestNavigation } =
+    stageLoginHandoff, loginHref, getLoginHref, guestId, guestDrafts, persistGuestNavigation,
+    guestVariantFallback, finishGuestVariantMigration } =
     useArticleDraft(user?.id, theme.slug, initialMarkdown, initialDraft, requestedDraftId, localId);
   const [switching, setSwitching] = useState(false);
   // 当前正在编辑的风格。保存成功后要回写 id，否则再点保存会重复建副本。
@@ -336,7 +337,7 @@ export function TypesetWorkspace({
   // 输入中出现非法中间态时，预览继续用上一份合法 tokens 渲染。
   const [tokenState, setTokenState] = useState(() => {
     const initial = variant?.tokens ?? theme.tokens;
-    return { tokens: initial, previewTokens: initial };
+    return { tokens: initial, previewTokens: initial, persist: Boolean(variant) };
   });
   const tokens = tokenState.tokens;
   const previewTokens = tokenState.previewTokens;
@@ -583,12 +584,12 @@ export function TypesetWorkspace({
   }, [mobileView, restorePreviewAnchor]);
 
   /** 只把合法 tokens 记为「最后一次可用预览」，非法中间态只更新编辑值。 */
-  function setTokens(next: ThemeTokens) {
-    setTokenState((previous) =>
-      tokensSchema.safeParse(next).success
-        ? { tokens: next, previewTokens: next }
-        : { ...previous, tokens: next },
-    );
+  function setTokens(next: ThemeTokens, { persist = true } = {}) {
+    setTokenState((previous) => ({
+      tokens: next,
+      previewTokens: tokensSchema.safeParse(next).success ? next : previous.previewTokens,
+      persist,
+    }));
   }
 
   useEffect(() => {
@@ -596,18 +597,18 @@ export function TypesetWorkspace({
     restoredRef.current = true;
     // 未登录按文档读；登录用户仍兼容旧版单主题键。
     const savedVariant =
-      readStorage(variantKey) ?? (user ? readStorage(STORAGE_VARIANT) : null);
+      readStorage(variantKey) ?? (user ? readStorage(STORAGE_VARIANT) : guestVariantFallback);
     if (!savedVariant) return;
     try {
       const parsed = JSON.parse(savedVariant) as { slug?: string; tokens?: ThemeTokens };
       if (parsed.slug === theme.slug && parsed.tokens) {
         const savedTokens = parsed.tokens;
-        queueMicrotask(() => setTokens(savedTokens));
+        queueMicrotask(() => setTokens(savedTokens, { persist: false }));
       }
     } catch {
       // 损坏的风格缓存直接忽略
     }
-  }, [theme.slug, user, variant, variantKey]);
+  }, [theme.slug, user, variant, variantKey, guestVariantFallback]);
 
   // 微调结果按主题分别缓存：换主题再换回来，之前的调整还在。
   // 旧版单键也写一份，现有用户和测试不需要迁移就能继续读。
@@ -668,17 +669,14 @@ export function TypesetWorkspace({
   }, [tokens, baseTokens]);
 
   useEffect(() => {
-    if (!variantKey) return;
+    // 初始化和恢复只读缓存，避免先删掉已迁移的值，再因配额不足写不回去。
+    if (!variantKey || !tokenState.persist) return;
     // 已保存风格的基准值也要缓存：换主题会丢掉 ?variant=，换回来时靠它恢复。
-    if (!dirty && !activeVariant) {
-      writeStorage(variantKey, null);
-      if (user) writeStorage(STORAGE_VARIANT, null);
-      return;
-    }
-    const payload = JSON.stringify({ slug: theme.slug, tokens });
-    writeStorage(variantKey, payload);
+    const payload = dirty || activeVariant ? JSON.stringify({ slug: theme.slug, tokens }) : null;
+    if (writeStorage(variantKey, payload) && guestVariantFallback) finishGuestVariantMigration();
     if (user) writeStorage(STORAGE_VARIANT, payload);
-  }, [dirty, tokens, theme.slug, activeVariant, user, variantKey]);
+  }, [dirty, tokens, theme.slug, activeVariant, user, variantKey, tokenState.persist,
+    guestVariantFallback, finishGuestVariantMigration]);
 
   // 登录后的 ?save=1 只负责打开一次保存弹窗，随后从地址栏清掉。
   useEffect(() => {
@@ -893,11 +891,6 @@ export function TypesetWorkspace({
     setSaveNotice("");
   }
 
-  function clearVariantCache() {
-    if (variantKey) writeStorage(variantKey, null);
-    if (user) writeStorage(STORAGE_VARIANT, null);
-  }
-
   /** 只把某一组属性恢复到当前风格的基准值，其它组保持不动。 */
   function resetGroup(group: TokenGroup) {
     const next = cloneTokens(tokens);
@@ -968,7 +961,6 @@ export function TypesetWorkspace({
       future: [],
     }));
     setTokens(baseTokens);
-    clearVariantCache();
     setStyleNotice("all");
     setSaveNotice("");
   }

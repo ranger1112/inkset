@@ -22,12 +22,14 @@ export const GUEST_ARTICLE_KEY = "inkset:draft";
 const GUEST_DRAFT_PREFIX = "inkset:guest:draft:";
 const GUEST_INDEX_KEY = "inkset:guest:draft-index";
 const GUEST_INDEX_LIMIT = 30;
+const LEGACY_VARIANT_KEY = "inkset:typeset-variant";
 
 export type GuestDraftSummary = {
   id: string;
   title: string;
   themeSlug: string;
   updatedAt: string;
+  pendingVariant?: { slug: string; value: string };
 };
 
 export function readStorage(key: string) {
@@ -119,59 +121,74 @@ function readGuestIndex(): GuestDraftSummary[] {
 }
 
 function touchGuestIndex(summary: GuestDraftSummary) {
+  const index = readGuestIndex();
   const next = [
-    summary,
-    ...readGuestIndex().filter((item) => item.id !== summary.id),
+    { ...index.find((item) => item.id === summary.id), ...summary },
+    ...index.filter((item) => item.id !== summary.id),
   ].slice(0, GUEST_INDEX_LIMIT);
-  writeStorage(GUEST_INDEX_KEY, JSON.stringify(next));
+  return writeStorage(GUEST_INDEX_KEY, JSON.stringify(next));
 }
 
-/**
- * 旧版匿名稿只有 `inkset:draft` 一篇。第一次进入多稿模型时把它
- * 迁到独立文档 id 下，并复制旧风格缓存，保证升级不丢正文和微调。
- */
-function adoptLegacyGuestDraft(
-  slug: string,
-  preferredId?: string,
-): { id: string; markdown: string } | null {
-  let markdown = readStorage(GUEST_ARTICLE_KEY);
-  let legacyKey: string | null = markdown === null ? null : GUEST_ARTICLE_KEY;
-
-  if (markdown === null) {
-    const key = `inkset:draft:${slug}`;
-    markdown = readStorage(key);
-    if (markdown !== null) legacyKey = key;
+function readLegacyVariant(slug: string) {
+  const themed = readStorage(themeVariantStorageKey(slug));
+  if (themed) return themed;
+  const global = readStorage(LEGACY_VARIANT_KEY);
+  try {
+    return global && JSON.parse(global)?.slug === slug ? global : null;
+  } catch {
+    return null;
   }
+}
 
-  if (markdown === null) {
-    markdown = readStorage("inkset:studio-markdown");
-    if (markdown !== null) legacyKey = "inkset:studio-markdown";
+function readLegacyGuestDraft(slug: string) {
+  for (const key of [GUEST_ARTICLE_KEY, `inkset:draft:${slug}`, "inkset:studio-markdown"]) {
+    const markdown = readStorage(key);
+    if (markdown !== null) return { key, markdown, slug, variant: readLegacyVariant(slug) };
   }
+  return null;
+}
 
-  if (markdown === null) return null;
-
-  const id = preferredId ?? editId();
-  if (!writeStorage(guestDraftKey(id), markdown)) return null;
-
-  touchGuestIndex({
-    id,
-    title: guestDraftTitle(markdown),
-    themeSlug: slug,
-    updatedAt: new Date().toISOString(),
+function storeGuestArticle(
+  id: string, themeSlug: string, markdown: string, legacy: ReturnType<typeof readLegacyGuestDraft>,
+) {
+  // 索引不可写期间，刷新仍要从旧入口找回最新正文。保留其他标签页写入的版本。
+  if (legacy && markdown !== legacy.markdown && readStorage(legacy.key) === legacy.markdown &&
+      writeStorage(legacy.key, markdown)) {
+    legacy.markdown = markdown;
+  }
+  const key = guestDraftKey(id);
+  if (!writeStorage(key, markdown)) return false;
+  const indexed = touchGuestIndex({
+    id, themeSlug, title: guestDraftTitle(markdown), updatedAt: new Date().toISOString(),
+    ...(legacy?.variant && { pendingVariant: { slug: legacy.slug, value: legacy.variant } }),
   });
-
-  const legacyVariant =
-    readStorage(`inkset:typeset-variant:${slug}`) ??
-    readStorage("inkset:typeset-variant");
-  if (legacyVariant) {
-    writeStorage(themeVariantStorageKey(slug, id), legacyVariant);
-    // 旧全局缓存已经落到这篇文档名下，清掉避免下一篇误继承。
-    writeStorage(`inkset:typeset-variant:${slug}`, null);
-    writeStorage("inkset:typeset-variant", null);
+  if (!indexed) {
+    // 首次接管失败时保留旧入口，下次带 local 打开也能重新迁移。
+    if (legacy && readStorage(legacy.key) === markdown && readStorage(key) === markdown) {
+      writeStorage(key, null);
+    }
+    return false;
   }
+  if (legacy && readStorage(legacy.key) === legacy.markdown) writeStorage(legacy.key, null);
+  return true;
+}
 
-  if (legacyKey) writeStorage(legacyKey, null);
-  return { id, markdown };
+function clearLegacyVariant(slug: string, value: string) {
+  for (const key of [themeVariantStorageKey(slug), LEGACY_VARIANT_KEY]) {
+    if (readStorage(key) === value) writeStorage(key, null);
+  }
+}
+
+/** 微调写入失败时，仅在原稿原主题下读取旧值，等下次打开时重试。 */
+function migrateGuestVariant(summary: GuestDraftSummary, slug: string) {
+  const pending = summary.pendingVariant;
+  if (pending?.slug !== slug || typeof pending.value !== "string") return null;
+  const key = themeVariantStorageKey(slug, summary.id);
+  const saved = readStorage(key);
+  if (saved === null && !writeStorage(key, pending.value)) return pending.value;
+  if (saved === null || saved === pending.value) clearLegacyVariant(slug, pending.value);
+  touchGuestIndex({ ...summary, pendingVariant: undefined });
+  return null;
 }
 
 /**
@@ -236,6 +253,7 @@ export function useArticleDraft(
     key: owner && requestedDraftId ? keyForId(requestedDraftId) : guestKey,
     id: owner ? requestedDraftId : null,
     localId: null as string | null,
+    legacy: null as ReturnType<typeof readLegacyGuestDraft>,
     base: initialText,
     version: initial?.updatedAt,
     savedTheme: initial?.themeSlug ?? slug,
@@ -263,8 +281,24 @@ export function useArticleDraft(
   const [localSaveFailed, setLocalSaveFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const [guestId, setGuestId] = useState<string | null>(null);
+  const [guestVariantFallback, setGuestVariantFallback] = useState<string | null>(null);
   const [guestDrafts, setGuestDrafts] = useState<GuestDraftSummary[]>([]);
   const [loginHref, setLoginHref] = useState(`/login?next=/typeset/${slug}`);
+
+  const finishGuestVariantMigration = useCallback(() => {
+    if (!guestId || !guestVariantFallback) return;
+    const legacy = doc.current.legacy;
+    if (legacy) {
+      if (legacy.variant !== guestVariantFallback || readStorage(legacy.key) !== legacy.markdown) return;
+      legacy.variant = null;
+    } else {
+      const summary = readGuestIndex().find((item) => item.id === guestId);
+      if (summary?.pendingVariant?.slug !== slug || summary.pendingVariant.value !== guestVariantFallback) return;
+      touchGuestIndex({ ...summary, pendingVariant: undefined });
+    }
+    clearLegacyVariant(slug, guestVariantFallback);
+    setGuestVariantFallback(null);
+  }, [guestId, guestVariantFallback, slug]);
 
   const showDocument = useCallback(() => {
     if (!active.current) return;
@@ -332,46 +366,27 @@ export function useArticleDraft(
       } else {
         // 未登录文档按 local id 独立存；没有 local 参数时优先接管旧版单稿，
         // 否则老用户会以为升级后正文丢了。
-        let saved: string | null = null;
-        let hadDraft = false;
-
-        if (localId) {
-          d.localId = localId;
-          saved = readStorage(guestDraftKey(localId));
-          if (saved === null) {
-            // 旧版书签可能带着 local 但正文还在全局单稿里，先迁到这个 id。
-            const migrated = adoptLegacyGuestDraft(slug, localId);
-            saved = migrated ? migrated.markdown : ""; // 显式新建：空白正文，不继承示例。
-            hadDraft = Boolean(migrated && saved.length > 0);
-          } else {
-            hadDraft = saved.length > 0;
-          }
-        } else {
-          const migrated = adoptLegacyGuestDraft(slug);
-          if (migrated) {
-            d.localId = migrated.id;
-            saved = migrated.markdown;
-            hadDraft = saved.length > 0;
-          } else {
-            const hasDrafts = readGuestIndex().length > 0;
-            d.localId = editId();
-            // 第一次使用仍给示例；已有草稿后再从无 local 的地址进入就是新文章。
-            saved = hasDrafts ? "" : initialText;
-          }
-        }
-
+        d.localId = localId ?? editId();
         d.key = guestDraftKey(d.localId);
-        d.text = saved ?? "";
-        d.restored = hadDraft && d.text !== initialText;
+        const saved = localId ? readStorage(d.key) : null;
+        const legacy = saved === null ? readLegacyGuestDraft(slug) : null;
+        // 首次使用才给示例，显式新建或已有其他草稿时从空白正文开始。
+        d.text = saved ?? legacy?.markdown ?? (localId || readGuestIndex().length ? "" : initialText);
+        d.restored = Boolean(d.text) && d.text !== initialText;
         setGuestId(d.localId);
-        setGuestDrafts(readGuestIndex());
-
-        // 带 local 打开另一个主题也是换肤，不换文章：同步最近草稿的主题。
-        const summary = readGuestIndex().find((item) => item.id === d.localId);
-        if (summary && summary.themeSlug !== slug) {
-          touchGuestIndex({ ...summary, themeSlug: slug });
-          setGuestDrafts(readGuestIndex());
+        if (legacy && !storeGuestArticle(d.localId, slug, d.text, legacy)) {
+          d.legacy = legacy;
+          setGuestVariantFallback(legacy.variant);
+          setLocalSaveFailed(true);
+        } else {
+          const summary = readGuestIndex().find((item) => item.id === d.localId);
+          if (summary) {
+            const current = { ...summary, themeSlug: slug };
+            if (summary.themeSlug !== slug) touchGuestIndex(current);
+            setGuestVariantFallback(migrateGuestVariant(current, slug));
+          }
         }
+        setGuestDrafts(readGuestIndex());
       }
       d.undo ??= readStorage(`${d.key}:undo`);
       d.ready = true;
@@ -426,16 +441,11 @@ export function useArticleDraft(
         ? writeStorage(d.key, JSON.stringify(d.pending))
         : writeStorage(d.key, null);
       setLocalSaveFailed(!stored);
-    } else {
-      const stored = writeStorage(d.key, next);
+    } else if (d.localId) {
+      const stored = storeGuestArticle(d.localId, slug, next, d.legacy);
       setLocalSaveFailed(!stored);
-      if (stored && d.localId) {
-        touchGuestIndex({
-          id: d.localId,
-          title: guestDraftTitle(next),
-          themeSlug: slug,
-          updatedAt: new Date().toISOString(),
-        });
+      if (stored) {
+        d.legacy = null;
         setGuestDrafts(readGuestIndex());
       }
     }
@@ -585,15 +595,10 @@ export function useArticleDraft(
   const persistGuestNavigation = useCallback((nextTheme?: string): boolean => {
     const d = doc.current;
     if (owner || !d.ready || !d.localId) return false;
-    const stored = writeStorage(d.key, d.text);
+    const stored = storeGuestArticle(d.localId, nextTheme ?? slug, d.text, d.legacy);
     setLocalSaveFailed(!stored);
     if (!stored) return false;
-    touchGuestIndex({
-      id: d.localId,
-      title: guestDraftTitle(d.text),
-      themeSlug: nextTheme ?? slug,
-      updatedAt: new Date().toISOString(),
-    });
+    d.legacy = null;
     setGuestDrafts(readGuestIndex());
     return true;
   }, [owner, slug]);
@@ -653,5 +658,6 @@ export function useArticleDraft(
 
   return { markdown, dirty, ready, canUndo, conflict, unavailable, restored, saveState, savedAt, draftError,
     localSaveFailed, changeMarkdown, resolveConflict, persistDraft, saveAsNew, loginWithDraft,
-    stageLoginHandoff, loginHref, getLoginHref, guestId, guestDrafts, persistGuestNavigation };
+    stageLoginHandoff, loginHref, getLoginHref, guestId, guestDrafts, persistGuestNavigation,
+    guestVariantFallback, finishGuestVariantMigration };
 }
