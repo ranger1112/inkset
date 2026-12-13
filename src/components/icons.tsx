@@ -253,3 +253,35 @@ export function FilterIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function FileTextIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M14 3v4h4" />
+      <path d="M9 12h6M9 16h6" />
+    </svg>
+  );
+}
+
+export function ListChecksIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="m3 6 1.8 1.8L8 4.6" />
+      <path d="m3 13 1.8 1.8L8 11.6" />
+      <path d="m3 20 1.8 1.8L8 18.6" />
+      <path d="M12 6h9M12 13h9M12 20h9" />
+    </svg>
+  );
+}
+
+export function BlocksIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <rect x="3" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+      <rect x="14" y="14" width="7" height="7" rx="1" />
+    </svg>
+  );
+}

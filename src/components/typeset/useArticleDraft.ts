@@ -19,6 +19,18 @@ const SAVE_DELAY = 1500;
  * 旧版本按 slug 分键存稿，读取时迁移一次，避免升级后丢稿。
  */
 export const GUEST_ARTICLE_KEY = "inkset:draft";
+const GUEST_DRAFT_PREFIX = "inkset:guest:draft:";
+const GUEST_INDEX_KEY = "inkset:guest:draft-index";
+const GUEST_INDEX_LIMIT = 30;
+const LEGACY_VARIANT_KEY = "inkset:typeset-variant";
+
+export type GuestDraftSummary = {
+  id: string;
+  title: string;
+  themeSlug: string;
+  updatedAt: string;
+  pendingVariant?: { slug: string; value: string };
+};
 
 export function readStorage(key: string) {
   try {
@@ -63,6 +75,120 @@ function moveJournal(from: string, to: string, pending: Pending | null, undo: st
 function editId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function newGuestDraftId() {
+  return editId();
+}
+
+export function guestDraftKey(id: string) {
+  return `${GUEST_DRAFT_PREFIX}${id}`;
+}
+
+/** 每个未登录文档在每个主题下有自己的微调缓存，A/B 两篇不会互相覆盖。 */
+export function themeVariantStorageKey(slug: string, guestId?: string | null) {
+  return guestId
+    ? `inkset:typeset-variant:guest:${guestId}:${slug}`
+    : `inkset:typeset-variant:${slug}`;
+}
+
+export function guestDraftTitle(markdown: string) {
+  const line = markdown.split(/\r?\n/).map((item) => item.trim()).find(Boolean) ?? "";
+  const title = line
+    .replace(/^#{1,6}\s*/, "")
+    .replace(/[*_`~>]/g, "")
+    .trim();
+  return (title || "无标题文章").slice(0, 60);
+}
+
+function readGuestIndex(): GuestDraftSummary[] {
+  try {
+    const parsed = JSON.parse(readStorage(GUEST_INDEX_KEY) ?? "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is GuestDraftSummary =>
+        Boolean(item) &&
+        typeof item.id === "string" &&
+        typeof item.title === "string" &&
+        typeof item.themeSlug === "string" &&
+        typeof item.updatedAt === "string",
+      )
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, GUEST_INDEX_LIMIT);
+  } catch {
+    return [];
+  }
+}
+
+function touchGuestIndex(summary: GuestDraftSummary) {
+  const index = readGuestIndex();
+  const next = [
+    { ...index.find((item) => item.id === summary.id), ...summary },
+    ...index.filter((item) => item.id !== summary.id),
+  ].slice(0, GUEST_INDEX_LIMIT);
+  return writeStorage(GUEST_INDEX_KEY, JSON.stringify(next));
+}
+
+function readLegacyVariant(slug: string) {
+  const themed = readStorage(themeVariantStorageKey(slug));
+  if (themed) return themed;
+  const global = readStorage(LEGACY_VARIANT_KEY);
+  try {
+    return global && JSON.parse(global)?.slug === slug ? global : null;
+  } catch {
+    return null;
+  }
+}
+
+function readLegacyGuestDraft(slug: string) {
+  for (const key of [GUEST_ARTICLE_KEY, `inkset:draft:${slug}`, "inkset:studio-markdown"]) {
+    const markdown = readStorage(key);
+    if (markdown !== null) return { key, markdown, slug, variant: readLegacyVariant(slug) };
+  }
+  return null;
+}
+
+function storeGuestArticle(
+  id: string, themeSlug: string, markdown: string, legacy: ReturnType<typeof readLegacyGuestDraft>,
+) {
+  // 索引不可写期间，刷新仍要从旧入口找回最新正文。保留其他标签页写入的版本。
+  if (legacy && markdown !== legacy.markdown && readStorage(legacy.key) === legacy.markdown &&
+      writeStorage(legacy.key, markdown)) {
+    legacy.markdown = markdown;
+  }
+  const key = guestDraftKey(id);
+  if (!writeStorage(key, markdown)) return false;
+  const indexed = touchGuestIndex({
+    id, themeSlug, title: guestDraftTitle(markdown), updatedAt: new Date().toISOString(),
+    ...(legacy?.variant && { pendingVariant: { slug: legacy.slug, value: legacy.variant } }),
+  });
+  if (!indexed) {
+    // 首次接管失败时保留旧入口，下次带 local 打开也能重新迁移。
+    if (legacy && readStorage(legacy.key) === markdown && readStorage(key) === markdown) {
+      writeStorage(key, null);
+    }
+    return false;
+  }
+  if (legacy && readStorage(legacy.key) === legacy.markdown) writeStorage(legacy.key, null);
+  return true;
+}
+
+function clearLegacyVariant(slug: string, value: string) {
+  for (const key of [themeVariantStorageKey(slug), LEGACY_VARIANT_KEY]) {
+    if (readStorage(key) === value) writeStorage(key, null);
+  }
+}
+
+/** 微调写入失败时，仅在原稿原主题下读取旧值，等下次打开时重试。 */
+function migrateGuestVariant(summary: GuestDraftSummary, slug: string) {
+  const pending = summary.pendingVariant;
+  if (pending?.slug !== slug || typeof pending.value !== "string") return null;
+  const key = themeVariantStorageKey(slug, summary.id);
+  const saved = readStorage(key);
+  if (saved === null && !writeStorage(key, pending.value)) return pending.value;
+  if (saved === null || saved === pending.value) clearLegacyVariant(slug, pending.value);
+  touchGuestIndex({ ...summary, pendingVariant: undefined });
+  return null;
 }
 
 /**
@@ -127,6 +253,7 @@ export function useArticleDraft(
     key: owner && requestedDraftId ? keyForId(requestedDraftId) : guestKey,
     id: owner ? requestedDraftId : null,
     localId: null as string | null,
+    legacy: null as ReturnType<typeof readLegacyGuestDraft>,
     base: initialText,
     version: initial?.updatedAt,
     savedTheme: initial?.themeSlug ?? slug,
@@ -134,6 +261,7 @@ export function useArticleDraft(
     text: initialText,
     pending: null as Pending | null,
     undo: null as string | null,
+    restored: false,
     conflict: false,
     unavailable: false,
     ready: false,
@@ -152,7 +280,25 @@ export function useArticleDraft(
   // 本机 localStorage 写入失败时不能再显示「已保存在本机」。
   const [localSaveFailed, setLocalSaveFailed] = useState(false);
   const [ready, setReady] = useState(false);
+  const [guestId, setGuestId] = useState<string | null>(null);
+  const [guestVariantFallback, setGuestVariantFallback] = useState<string | null>(null);
+  const [guestDrafts, setGuestDrafts] = useState<GuestDraftSummary[]>([]);
   const [loginHref, setLoginHref] = useState(`/login?next=/typeset/${slug}`);
+
+  const finishGuestVariantMigration = useCallback(() => {
+    if (!guestId || !guestVariantFallback) return;
+    const legacy = doc.current.legacy;
+    if (legacy) {
+      if (legacy.variant !== guestVariantFallback || readStorage(legacy.key) !== legacy.markdown) return;
+      legacy.variant = null;
+    } else {
+      const summary = readGuestIndex().find((item) => item.id === guestId);
+      if (summary?.pendingVariant?.slug !== slug || summary.pendingVariant.value !== guestVariantFallback) return;
+      touchGuestIndex({ ...summary, pendingVariant: undefined });
+    }
+    clearLegacyVariant(slug, guestVariantFallback);
+    setGuestVariantFallback(null);
+  }, [guestId, guestVariantFallback, slug]);
 
   const showDocument = useCallback(() => {
     if (!active.current) return;
@@ -201,6 +347,12 @@ export function useArticleDraft(
             const movedText = writeStorage(d.key, JSON.stringify(d.pending));
             const movedUndo = d.undo === null || writeStorage(`${d.key}:undo`, d.undo);
             if (movedText && movedUndo) writeStorage(`inkset:guest-handoff:${localId}`, null);
+            // 未登录时按文档存的微调也要接到账号风格上，否则登录后正文回来了、样式丢了。
+            const guestVariant = readStorage(themeVariantStorageKey(slug, localId));
+            const ownerVariantKey = themeVariantStorageKey(slug);
+            if (guestVariant && readStorage(ownerVariantKey) === null) {
+              writeStorage(ownerVariantKey, guestVariant);
+            }
           }
         }
         if (d.pending) {
@@ -212,21 +364,29 @@ export function useArticleDraft(
           }
         }
       } else {
-        d.localId = editId();
-        let saved = readStorage(guestKey);
-        if (saved === null) {
-          const legacyKey = `inkset:draft:${slug}`;
-          const legacy = readStorage(legacyKey);
-          if (legacy !== null) {
-            if (writeStorage(guestKey, legacy)) writeStorage(legacyKey, null);
-            saved = legacy;
+        // 未登录文档按 local id 独立存；没有 local 参数时优先接管旧版单稿，
+        // 否则老用户会以为升级后正文丢了。
+        d.localId = localId ?? editId();
+        d.key = guestDraftKey(d.localId);
+        const saved = localId ? readStorage(d.key) : null;
+        const legacy = saved === null ? readLegacyGuestDraft(slug) : null;
+        // 首次使用才给示例，显式新建或已有其他草稿时从空白正文开始。
+        d.text = saved ?? legacy?.markdown ?? (localId || readGuestIndex().length ? "" : initialText);
+        d.restored = Boolean(d.text) && d.text !== initialText;
+        setGuestId(d.localId);
+        if (legacy && !storeGuestArticle(d.localId, slug, d.text, legacy)) {
+          d.legacy = legacy;
+          setGuestVariantFallback(legacy.variant);
+          setLocalSaveFailed(true);
+        } else {
+          const summary = readGuestIndex().find((item) => item.id === d.localId);
+          if (summary) {
+            const current = { ...summary, themeSlug: slug };
+            if (summary.themeSlug !== slug) touchGuestIndex(current);
+            setGuestVariantFallback(migrateGuestVariant(current, slug));
           }
         }
-        if (saved === null) {
-          saved = readStorage("inkset:studio-markdown");
-          if (saved !== null && writeStorage(guestKey, saved)) writeStorage("inkset:studio-markdown", null);
-        }
-        if (saved !== null) d.text = saved;
+        setGuestDrafts(readGuestIndex());
       }
       d.undo ??= readStorage(`${d.key}:undo`);
       d.ready = true;
@@ -245,7 +405,8 @@ export function useArticleDraft(
           setLoginHref(`/login?next=${encodeURIComponent(url.pathname + url.search + url.hash)}`);
         });
       }
-      setRestored(d.text !== initialText && !d.conflict);
+      if (owner) d.restored = d.text !== initialText;
+      setRestored(d.restored && !d.conflict);
       setReady(true);
     });
     return () => { active.current = false; };
@@ -280,8 +441,13 @@ export function useArticleDraft(
         ? writeStorage(d.key, JSON.stringify(d.pending))
         : writeStorage(d.key, null);
       setLocalSaveFailed(!stored);
-    } else {
-      setLocalSaveFailed(!writeStorage(guestKey, next));
+    } else if (d.localId) {
+      const stored = storeGuestArticle(d.localId, slug, next, d.legacy);
+      setLocalSaveFailed(!stored);
+      if (stored) {
+        d.legacy = null;
+        setGuestDrafts(readGuestIndex());
+      }
     }
     setDraftError("");
     if (!d.request) setSaveState("idle");
@@ -422,6 +588,21 @@ export function useArticleDraft(
     void persistDraft();
   }
 
+  /**
+   * 离开当前未登录文档前落盘：换主题、新建、打开最近草稿都走这里。
+   * 返回 false 表示浏览器写不进去，调用方应停下并保留当前编辑页。
+   */
+  const persistGuestNavigation = useCallback((nextTheme?: string): boolean => {
+    const d = doc.current;
+    if (owner || !d.ready || !d.localId) return false;
+    const stored = storeGuestArticle(d.localId, nextTheme ?? slug, d.text, d.legacy);
+    setLocalSaveFailed(!stored);
+    if (!stored) return false;
+    d.legacy = null;
+    setGuestDrafts(readGuestIndex());
+    return true;
+  }, [owner, slug]);
+
   /** 登录前把未登录正文交给下一个账号会话；登录成功后由 owner 分支取回。 */
   function stageLoginHandoff(): boolean {
     const d = doc.current;
@@ -456,6 +637,13 @@ export function useArticleDraft(
     return () => clearTimeout(timer);
   }, [markdown, dirty, conflict, unavailable, persistDraft]);
 
+  // 「已恢复本地草稿」是载入时的一次性提示，不跟着状态栏常驻。
+  useEffect(() => {
+    if (!restored) return;
+    const timer = setTimeout(() => setRestored(false), 2500);
+    return () => clearTimeout(timer);
+  }, [restored]);
+
   useEffect(() => {
     if (!owner) return;
     function onKeyDown(event: KeyboardEvent) {
@@ -470,5 +658,6 @@ export function useArticleDraft(
 
   return { markdown, dirty, ready, canUndo, conflict, unavailable, restored, saveState, savedAt, draftError,
     localSaveFailed, changeMarkdown, resolveConflict, persistDraft, saveAsNew, loginWithDraft,
-    stageLoginHandoff, loginHref, getLoginHref };
+    stageLoginHandoff, loginHref, getLoginHref, guestId, guestDrafts, persistGuestNavigation,
+    guestVariantFallback, finishGuestVariantMigration };
 }

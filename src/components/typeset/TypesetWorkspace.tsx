@@ -10,18 +10,24 @@ import { LoginDialog } from "@/components/auth/LoginDialog";
 import { SiteNav } from "@/components/SiteNav";
 import { ThemeFavoriteButton } from "@/components/ThemeFavoriteButton";
 import { ThemePreview } from "@/components/ThemePreview";
+import { ArticleMenu } from "@/components/typeset/ArticleMenu";
+import { ModuleMenu } from "@/components/typeset/ModuleMenu";
+import { PublishCheckButton } from "@/components/typeset/PublishCheckButton";
 import { ThemePicker } from "@/components/typeset/ThemePicker";
 import { TokenEditor, type TokenGroup } from "@/components/typeset/TokenEditor";
 import { COLUMN_LIMITS, useColumnResize } from "@/components/typeset/useColumnResize";
 import {
-  GUEST_ARTICLE_KEY,
+  guestDraftTitle,
+  newGuestDraftId,
   readStorage,
   replaceHistoryUrl,
   setTypesetQuery,
+  themeVariantStorageKey,
   useArticleDraft,
   whenRouterStateReady,
   writeStorage,
   type CloudDraft,
+  type GuestDraftSummary,
 } from "@/components/typeset/useArticleDraft";
 import {
   ChevronLeftIcon,
@@ -44,16 +50,11 @@ import { renderMarkdown } from "@/lib/render";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
 import { stableStringify } from "@/lib/stable-json";
 import { countWords } from "@/lib/word-count";
+import { markdownBlockRanges, type PublishIssue } from "@/lib/publish-check";
 import { tokensSchema, type ThemeTokens } from "@/lib/theme-schema";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 
 const STORAGE_VARIANT = "inkset:typeset-variant";
-const STORAGE_VARIANT_PREFIX = "inkset:typeset-variant:";
-
-/** 每个主题独立记住自己的微调；旧版单键保留给现有用户与测试。 */
-function variantStorageKey(slug: string) {
-  return `${STORAGE_VARIANT_PREFIX}${slug}`;
-}
 
 type MobileView = "editor" | "preview" | "tokens";
 type PreviewWidth = "auto" | 360 | 390 | 430;
@@ -199,26 +200,6 @@ function clearPickMarks() {
   });
 }
 
-function normalizedPreviewText(value: string) {
-  return value.replace(/\s+/g, "").slice(0, 40);
-}
-
-/** 从光标所在的空行分隔块里取一个足够独特的文本签名。 */
-function caretBlockSignature(value: string, position: number) {
-  const start = value.lastIndexOf("\n\n", Math.max(0, position - 1)) + 2;
-  const end = value.indexOf("\n\n", position);
-  const block = value.slice(start, end === -1 ? undefined : end);
-  const line = block.split("\n").find((item) => item.trim());
-  if (!line) return "";
-  return normalizedPreviewText(
-    line
-      .replace(/^#{1,6}\s+/, "")
-      .replace(/^>\s?/, "")
-      .replace(/^[-*+]\s+/, "")
-      .replace(/^\d+\.\s+/, ""),
-  );
-}
-
 function isMobileLayout() {
   return window.matchMedia("(max-width: 1023.98px)").matches;
 }
@@ -326,7 +307,8 @@ export function TypesetWorkspace({
   const router = useRouter();
   const { markdown, dirty: dirtyMarkdown, ready, canUndo, conflict, unavailable, restored, saveState,
     savedAt, draftError, localSaveFailed, changeMarkdown, resolveConflict, persistDraft, saveAsNew,
-    stageLoginHandoff, loginHref, getLoginHref } =
+    stageLoginHandoff, loginHref, getLoginHref, guestId, guestDrafts, persistGuestNavigation,
+    guestVariantFallback, finishGuestVariantMigration } =
     useArticleDraft(user?.id, theme.slug, initialMarkdown, initialDraft, requestedDraftId, localId);
   const [switching, setSwitching] = useState(false);
   // 当前正在编辑的风格。保存成功后要回写 id，否则再点保存会重复建副本。
@@ -335,13 +317,16 @@ export function TypesetWorkspace({
   // 输入中出现非法中间态时，预览继续用上一份合法 tokens 渲染。
   const [tokenState, setTokenState] = useState(() => {
     const initial = variant?.tokens ?? theme.tokens;
-    return { tokens: initial, previewTokens: initial };
+    return { tokens: initial, previewTokens: initial, persist: Boolean(variant) };
   });
   const tokens = tokenState.tokens;
   const previewTokens = tokenState.previewTokens;
   const [history, setHistory] = useState<TokenHistory>({ past: [], future: [] });
   // 分组重置 / 全部恢复后共用一个可见提示，附带撤销入口。
   const [styleNotice, setStyleNotice] = useState<TokenGroup | "all" | null>(null);
+  // 未登录按文档隔离微调；登录用户沿用原按主题缓存的规则。
+  const variantKey =
+    user || guestId ? themeVariantStorageKey(theme.slug, guestId) : null;
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -371,11 +356,19 @@ export function TypesetWorkspace({
   // 预览点选模式：点中元素后只展开对应的样式分组。
   const [pickMode, setPickMode] = useState(false);
   const [pickHint, setPickHint] = useState("");
+  // 模块保存/插入依赖最近一次选择；失焦后 textarea 的 selection 仍可读，
+  // 但先记下来更稳，也方便菜单按钮在点击前知道选区长度。
+  const [editorSelection, setEditorSelection] = useState({ start: 0, end: 0 });
   const pickToggleRef = useRef<HTMLButtonElement>(null);
   // 编辑光标跟随：用户手动滚动预览后暂停，点「回到编辑位置」再恢复。
   const [followPreview, setFollowPreview] = useState(false);
   const [followPaused, setFollowPaused] = useState(false);
-  const followScrollRef = useRef(false);
+  const followScrollRef = useRef<number | undefined>(undefined);
+  const highlightTimer = useRef<number | undefined>(undefined);
+  const blockCache = useRef<{
+    source: string;
+    ranges: ReturnType<typeof markdownBlockRanges>;
+  } | null>(null);
   // 预览纸面的实测宽度：390px 是上限，窄屏实际只有 348px 左右。
   const [paperWidth, setPaperWidth] = useState(390);
 
@@ -454,6 +447,25 @@ export function TypesetWorkspace({
     setMobileView(next);
   }
 
+  // 只在定位或开启跟随时解析，移动光标复用同一份块范围。
+  function sourceBlocks(source: string) {
+    if (blockCache.current?.source !== source) {
+      blockCache.current = { source, ranges: markdownBlockRanges(source) };
+    }
+    return blockCache.current.ranges;
+  }
+
+  function scrollPreviewTo(container: HTMLElement, block: Element, center = false) {
+    const rect = block.getBoundingClientRect();
+    const inset = center ? (container.clientHeight - rect.height) / 2 : 24;
+    container.scrollTop += rect.top - container.getBoundingClientRect().top - inset;
+    // 程序滚动触发的 scroll 事件不要误判成用户手动滚动。
+    window.clearTimeout(followScrollRef.current);
+    followScrollRef.current = window.setTimeout(() => {
+      followScrollRef.current = undefined;
+    }, 120);
+  }
+
   /** 把光标所在段落滚到预览顶部附近；force 用于开启 / 恢复跟随的瞬间。 */
   function followCaretIntoPreview(force = false) {
     if (!force && (!followPreview || followPaused)) return;
@@ -462,19 +474,12 @@ export function TypesetWorkspace({
     );
     const container = previewScrollRef.current;
     if (!textarea || !container || container.getClientRects().length === 0) return;
-    const signature = caretBlockSignature(textarea.value, textarea.selectionStart);
-    if (!signature) return;
-    const target = [...container.querySelectorAll<HTMLElement>(PREVIEW_BLOCK_SELECTOR)].find(
-      (node) => normalizedPreviewText(node.textContent ?? "").includes(signature),
+    const position = textarea.selectionStart;
+    const index = sourceBlocks(textarea.value).findIndex(
+      ({ start, end }) => start <= position && position <= end,
     );
-    if (!target) return;
-    followScrollRef.current = true;
-    container.scrollTop +=
-      target.getBoundingClientRect().top - container.getBoundingClientRect().top - 24;
-    // 程序滚动触发的 scroll 事件不要误判成用户手动滚动。
-    window.setTimeout(() => {
-      followScrollRef.current = false;
-    }, 120);
+    const target = container.querySelector(".theme-preview-content > section")?.children[index];
+    if (target) scrollPreviewTo(container, target);
   }
 
   function togglePickMode() {
@@ -576,31 +581,31 @@ export function TypesetWorkspace({
   }, [mobileView, restorePreviewAnchor]);
 
   /** 只把合法 tokens 记为「最后一次可用预览」，非法中间态只更新编辑值。 */
-  function setTokens(next: ThemeTokens) {
-    setTokenState((previous) =>
-      tokensSchema.safeParse(next).success
-        ? { tokens: next, previewTokens: next }
-        : { ...previous, tokens: next },
-    );
+  function setTokens(next: ThemeTokens, { persist = true } = {}) {
+    setTokenState((previous) => ({
+      tokens: next,
+      previewTokens: tokensSchema.safeParse(next).success ? next : previous.previewTokens,
+      persist,
+    }));
   }
 
   useEffect(() => {
-    if (restoredRef.current || variant) return;
+    if (!variantKey || restoredRef.current || variant) return;
     restoredRef.current = true;
-    // 先读当前主题的独立缓存；旧版单键缓存兼容一次。
+    // 未登录按文档读；登录用户仍兼容旧版单主题键。
     const savedVariant =
-      readStorage(variantStorageKey(theme.slug)) ?? readStorage(STORAGE_VARIANT);
+      readStorage(variantKey) ?? (user ? readStorage(STORAGE_VARIANT) : guestVariantFallback);
     if (!savedVariant) return;
     try {
       const parsed = JSON.parse(savedVariant) as { slug?: string; tokens?: ThemeTokens };
       if (parsed.slug === theme.slug && parsed.tokens) {
         const savedTokens = parsed.tokens;
-        queueMicrotask(() => setTokens(savedTokens));
+        queueMicrotask(() => setTokens(savedTokens, { persist: false }));
       }
     } catch {
       // 损坏的风格缓存直接忽略
     }
-  }, [theme.slug, variant]);
+  }, [theme.slug, user, variant, variantKey, guestVariantFallback]);
 
   // 微调结果按主题分别缓存：换主题再换回来，之前的调整还在。
   // 旧版单键也写一份，现有用户和测试不需要迁移就能继续读。
@@ -661,16 +666,14 @@ export function TypesetWorkspace({
   }, [tokens, baseTokens]);
 
   useEffect(() => {
+    // 初始化和恢复只读缓存，避免先删掉已迁移的值，再因配额不足写不回去。
+    if (!variantKey || !tokenState.persist) return;
     // 已保存风格的基准值也要缓存：换主题会丢掉 ?variant=，换回来时靠它恢复。
-    if (!dirty && !activeVariant) {
-      writeStorage(variantStorageKey(theme.slug), null);
-      writeStorage(STORAGE_VARIANT, null);
-      return;
-    }
-    const payload = JSON.stringify({ slug: theme.slug, tokens });
-    writeStorage(variantStorageKey(theme.slug), payload);
-    writeStorage(STORAGE_VARIANT, payload);
-  }, [dirty, tokens, theme.slug, activeVariant]);
+    const payload = dirty || activeVariant ? JSON.stringify({ slug: theme.slug, tokens }) : null;
+    if (writeStorage(variantKey, payload) && guestVariantFallback) finishGuestVariantMigration();
+    if (user) writeStorage(STORAGE_VARIANT, payload);
+  }, [dirty, tokens, theme.slug, activeVariant, user, variantKey, tokenState.persist,
+    guestVariantFallback, finishGuestVariantMigration]);
 
   // 登录后的 ?save=1 只负责打开一次保存弹窗，随后从地址栏清掉。
   useEffect(() => {
@@ -885,11 +888,6 @@ export function TypesetWorkspace({
     setSaveNotice("");
   }
 
-  function clearVariantCache() {
-    writeStorage(variantStorageKey(theme.slug), null);
-    writeStorage(STORAGE_VARIANT, null);
-  }
-
   /** 只把某一组属性恢复到当前风格的基准值，其它组保持不动。 */
   function resetGroup(group: TokenGroup) {
     const next = cloneTokens(tokens);
@@ -960,7 +958,6 @@ export function TypesetWorkspace({
       future: [],
     }));
     setTokens(baseTokens);
-    clearVariantCache();
     setStyleNotice("all");
     setSaveNotice("");
   }
@@ -968,20 +965,149 @@ export function TypesetWorkspace({
   async function switchTheme(nextSlug: string) {
     if (nextSlug === theme.slug || switching || conflict || unavailable) return;
     setSwitching(true);
-    const saved = await persistDraft(nextSlug);
-    if (!saved.ok) {
+
+    let savedId: string | null = null;
+    if (user) {
+      const saved = await persistDraft(nextSlug);
+      if (!saved.ok) {
+        setSwitching(false);
+        return;
+      }
+      savedId = saved.id;
+    } else if (!persistGuestNavigation(nextSlug)) {
+      // 本机写入失败时留在当前页，不能带着“已保存”的错觉换主题。
       setSwitching(false);
       return;
     }
-    // 未登录正文独立于主题：导航前落盘，下一张皮肤直接读同一篇。
-    if (!user) writeStorage(GUEST_ARTICLE_KEY, markdown);
+
     const url = new URL(window.location.href);
     url.pathname = `/typeset/${nextSlug}`;
     // 风格仅适用于当前主题；其余查询参数和文章随主题切换。
     url.searchParams.delete("variant");
-    if (saved.id) url.searchParams.set("draft", saved.id);
+    if (savedId) url.searchParams.set("draft", savedId);
     else url.searchParams.delete("draft");
     router.push(url.pathname + url.search + url.hash);
+  }
+
+  /**
+   * 菜单切稿前只保存真正有内容的当前稿：
+   * 首次进入的示例正文或刚新建的空白稿不必强行塞进「最近草稿」。
+   */
+  function prepareGuestMenuNavigation(): boolean {
+    if (user) return true;
+    const hasSummary = guestId
+      ? guestDrafts.some((draft) => draft.id === guestId)
+      : false;
+    if (!hasSummary && (markdown.trim() === "" || markdown === initialMarkdown)) {
+      return true;
+    }
+    return persistGuestNavigation();
+  }
+
+  function startGuestArticle(cloneStyle: boolean) {
+    if (user || !prepareGuestMenuNavigation()) return;
+    const id = newGuestDraftId();
+    if (cloneStyle) {
+      writeStorage(
+        themeVariantStorageKey(theme.slug, id),
+        JSON.stringify({ slug: theme.slug, tokens }),
+      );
+    }
+    router.push(`/typeset/${theme.slug}?local=${id}`);
+  }
+
+  function openGuestArticle(draft: GuestDraftSummary) {
+    if (!prepareGuestMenuNavigation()) return;
+    router.push(`/typeset/${draft.themeSlug}?local=${draft.id}`);
+  }
+
+  function captureEditorSelection(
+    event?: React.SyntheticEvent<HTMLTextAreaElement>,
+  ) {
+    const target =
+      event?.currentTarget ??
+      document.querySelector<HTMLTextAreaElement>(
+        "textarea[aria-label='Markdown 正文']",
+      );
+    if (!target) return;
+    setEditorSelection({
+      start: target.selectionStart,
+      end: target.selectionEnd,
+    });
+  }
+
+  function insertMarkdownModule(text: string) {
+    const block = text.trim();
+    if (!block) return;
+    const textarea = document.querySelector<HTMLTextAreaElement>(
+      "textarea[aria-label='Markdown 正文']",
+    );
+    const start = textarea?.selectionStart ?? editorSelection.start;
+    const end = textarea?.selectionEnd ?? editorSelection.end;
+    const before = markdown.slice(0, start);
+    const after = markdown.slice(end);
+    const lead = before
+      ? before.endsWith("\n\n")
+        ? ""
+        : before.endsWith("\n")
+          ? "\n"
+          : "\n\n"
+      : "";
+    const trail = after
+      ? after.startsWith("\n\n")
+        ? ""
+        : after.startsWith("\n")
+          ? "\n"
+          : "\n\n"
+      : "";
+    const insertion = `${lead}${block}${trail}`;
+    const next = `${before}${insertion}${after}`;
+    const caret = before.length + insertion.length;
+
+    changeMarkdown(next, "replace");
+    requestAnimationFrame(() => {
+      const element = document.querySelector<HTMLTextAreaElement>(
+        "textarea[aria-label='Markdown 正文']",
+      );
+      if (!element) return;
+      element.focus();
+      element.setSelectionRange(caret, caret);
+      setEditorSelection({ start: caret, end: caret });
+      const line = next.slice(0, caret).split("\n").length - 1;
+      const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight) || 24;
+      element.scrollTop = Math.max(0, line * lineHeight - element.clientHeight / 2);
+    });
+  }
+
+  /** 检查项定位：桌面同时高亮预览块并选中 Markdown 原段；手机切回正文视图。 */
+  function locatePublishIssue(issue: PublishIssue) {
+    const mobile = isMobileLayout();
+    const container = previewScrollRef.current;
+    const article = container?.querySelector(".theme-preview-content > section");
+    const block = article?.children[issue.blockIndex];
+    if (block && container) {
+      window.clearTimeout(highlightTimer.current);
+      article.querySelector("[data-publish-check]")?.removeAttribute("data-publish-check");
+      block.setAttribute("data-publish-check", "true");
+      highlightTimer.current = window.setTimeout(() => block.removeAttribute("data-publish-check"), 2400);
+      if (!mobile) scrollPreviewTo(container, block, true);
+    }
+
+    const textarea = document.querySelector<HTMLTextAreaElement>(
+      "textarea[aria-label='Markdown 正文']",
+    );
+    if (!textarea) return;
+    const range = sourceBlocks(textarea.value)[issue.blockIndex];
+    if (!range) return;
+
+    if (mobile) switchMobileView("editor");
+    requestAnimationFrame(() => {
+      textarea.focus();
+      textarea.setSelectionRange(range.start, range.end);
+      const line = textarea.value.slice(0, range.start).split("\n").length - 1;
+      const lineHeight = Number.parseFloat(getComputedStyle(textarea).lineHeight) || 24;
+      textarea.scrollTop = Math.max(0, line * lineHeight - textarea.clientHeight / 3);
+    });
   }
 
   async function save(mode: "create" | "update") {
@@ -1095,7 +1221,7 @@ export function TypesetWorkspace({
   return (
     // 桌面端整页占满视口、自身不滚动，滚动交给三栏各自处理；
     // 小屏（< lg）退回整页自然滚动，底部留出视图切换栏的高度。
-    <div className="typeset-shell flex flex-col pb-16 lg:h-[100dvh] lg:pb-0">
+    <div className="typeset-shell flex min-h-[100dvh] flex-col pb-16 lg:h-[100dvh] lg:min-h-0 lg:pb-0">
       {/* 合并后的顶栏：品牌、返回、主题与全部工作台动作都在一条上 */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-3 py-2 sm:px-5 sm:py-2.5">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
@@ -1259,6 +1385,8 @@ export function TypesetWorkspace({
             <CompareIcon className="h-4 w-4" />
           </IconButton>
 
+          <PublishCheckButton html={html} onLocate={locatePublishIssue} />
+
           {/* 复制是全局主操作，始终放在顶栏；移动端顶栏会自然换行 */}
           <ClipboardButton html={html} compact />
 
@@ -1347,15 +1475,40 @@ export function TypesetWorkspace({
             value={markdown}
             readOnly={!ready || switching || conflict}
             onChange={(event) => changeMarkdown(event.target.value)}
-            onSelect={() => followCaretIntoPreview()}
-            onKeyUp={() => followCaretIntoPreview()}
-            onClick={() => followCaretIntoPreview()}
+            onSelect={(event) => {
+              captureEditorSelection(event);
+              followCaretIntoPreview();
+            }}
+            onKeyUp={(event) => {
+              captureEditorSelection(event);
+              followCaretIntoPreview();
+            }}
+            onClick={(event) => {
+              captureEditorSelection(event);
+              followCaretIntoPreview();
+            }}
             spellCheck={false}
             aria-label="Markdown 正文"
             className="typeset-editor min-h-[340px] w-full flex-1 resize-none bg-card p-4 font-mono text-[13px] leading-6 outline-none transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent lg:min-h-0"
           />
 
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-4 py-2.5">
+            {!user ? (
+              <ArticleMenu
+                title={guestDraftTitle(markdown)}
+                currentId={guestId}
+                drafts={guestDrafts}
+                themes={themes}
+                onNew={() => startGuestArticle(false)}
+                onClone={() => startGuestArticle(true)}
+                onOpen={openGuestArticle}
+              />
+            ) : null}
+            <ModuleMenu
+              markdown={markdown}
+              selection={editorSelection}
+              onInsert={insertMarkdownModule}
+            />
             <IconButton
               disabled={!ready || switching || conflict}
               onClick={() => changeMarkdown(SAMPLE_MARKDOWN, "replace")}
@@ -1493,7 +1646,25 @@ export function TypesetWorkspace({
           }`}
         >
           <div className="relative min-h-0 flex-1">
-            {pickHint ? (
+            {pickMode ? (
+              <div className="absolute left-3 top-2 z-10 flex max-w-[calc(100%-11rem)] flex-col items-start gap-1">
+                <button
+                  type="button"
+                  onClick={togglePickMode}
+                  className="border border-rule bg-foreground px-2 py-1 text-[11px] font-medium text-background transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                >
+                  正在点选 · 退出
+                </button>
+                {pickHint ? (
+                  <p
+                    role="status"
+                    className="pointer-events-none border border-[#dcc3a0] bg-background/90 px-2 py-1 text-[11px] leading-4 text-[#8a6423]"
+                  >
+                    {pickHint}
+                  </p>
+                ) : null}
+              </div>
+            ) : pickHint ? (
               <p
                 role="status"
                 className="pointer-events-none absolute left-3 top-2 z-10 max-w-[calc(100%-5.5rem)] border border-[#dcc3a0] bg-background/90 px-2 py-1 text-[11px] leading-4 text-[#8a6423]"
@@ -1502,9 +1673,22 @@ export function TypesetWorkspace({
               </p>
             ) : null}
             {compareActive ? (
-              <span className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 border border-rule bg-background/90 px-2 py-0.5 text-[10px] font-medium text-foreground">
-                主题原样
-              </span>
+              compareLocked ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    capturePreviewAnchor();
+                    setCompareLocked(false);
+                  }}
+                  className="absolute left-1/2 top-2 z-10 -translate-x-1/2 whitespace-nowrap border border-rule bg-foreground px-2 py-1 text-[10px] font-medium text-background transition hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                >
+                  查看原样 · 返回微调
+                </button>
+              ) : (
+                <span className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 border border-rule bg-background/90 px-2 py-0.5 text-[10px] font-medium text-foreground">
+                  主题原样
+                </span>
+              )
             ) : null}
             <div className="absolute right-3 top-2 z-10 flex items-center gap-1">
               <select
@@ -1704,7 +1888,9 @@ export function TypesetWorkspace({
               {activeVariant ? "保存到我的风格" : "存成我的风格"}
             </button>
             <p className="mt-1.5 text-[11px] leading-4 text-muted">
-              {user ? "保存后可继续编辑或投稿到画廊" : "未登录：结果暂存在这台设备"}
+              {user
+                ? "只保存样式，不含正文；之后可继续编辑或投稿到画廊"
+                : "只保存样式，不含正文；未登录时暂存在这台设备"}
             </p>
           </div>
 

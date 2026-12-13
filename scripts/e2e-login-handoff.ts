@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { PrismaClient } from "@prisma/client";
 import puppeteer from "puppeteer-core";
 import { hashPassword } from "../src/lib/auth/password";
+import { replaceMarkdown } from "./e2e/editor";
 
 const base = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 const marker = "登录交接测试XYZ";
@@ -53,18 +54,15 @@ async function main() {
       });
       await page.setViewport({ width: 1500, height: 1000 });
       await page.goto(`${base}/typeset/vermilion-seal`, { waitUntil: "load" });
-      await page.waitForFunction(
-        () => document.querySelector("textarea[aria-label='Markdown 正文']") !== null,
-      );
-
-      await page.locator("textarea[aria-label='Markdown 正文']").fill(
-        `# ${marker}\n\n登录后要把这篇正文接回来。`,
-      );
+      await replaceMarkdown(page, `# ${marker}\n\n登录后要把这篇正文接回来。`);
       await page.locator("input[aria-label='页面背景色值']").fill("#abcdef");
       await page.waitForFunction(() =>
-        localStorage
-          .getItem("inkset:typeset-variant:vermilion-seal")
-          ?.includes("#abcdef"),
+        Object.entries(localStorage).some(
+          ([key, value]) =>
+            key.startsWith("inkset:typeset-variant:guest:") &&
+            key.endsWith(":vermilion-seal") &&
+            value?.includes("#abcdef"),
+        ),
       );
 
       const saveButton = "button::-p-text(存成我的风格)";
@@ -158,16 +156,15 @@ async function main() {
       });
       await page.setViewport({ width: 1500, height: 1000 });
       await page.goto(`${base}/typeset/vermilion-seal`, { waitUntil: "load" });
-      await page.waitForFunction(
-        () => document.querySelector("textarea[aria-label='Markdown 正文']") !== null,
-      );
-      await page.locator("textarea[aria-label='Markdown 正文']").fill(
-        `# ${topMarker}\n\n顶栏登录也要把这篇正文带回来。`,
-      );
+      await replaceMarkdown(page, `# ${topMarker}\n\n顶栏登录也要把这篇正文带回来。`);
       await page.locator("input[aria-label='字号']").fill("21");
       await page.keyboard.press("Tab");
       await page.waitForFunction(
-        (text) => localStorage.getItem("inkset:draft")?.includes(text),
+        (text) =>
+          Object.entries(localStorage).some(
+            ([key, value]) =>
+              key.startsWith("inkset:guest:draft:") && value?.includes(text),
+          ),
         {},
         topMarker,
       );

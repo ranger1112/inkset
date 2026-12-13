@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ContinueDraftLink } from "@/components/ContinueDraftLink";
 import { ThemeCard } from "@/components/ThemeCard";
 import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from "@/components/icons";
 import { listPublishedTags, listPublishedThemes } from "@/lib/theme-queries";
@@ -132,6 +133,7 @@ export default async function Home({
                 粘贴公众号链接，自动识别字体、配色与间距
               </span>
             </div>
+            <ContinueDraftLink />
           </div>
 
           <dl className="hidden shrink-0 border-l border-line pl-6 text-right lg:block">

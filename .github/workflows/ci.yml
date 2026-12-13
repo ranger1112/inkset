@@ -129,6 +129,11 @@ jobs:
         env:
           E2E_BASE_URL: http://127.0.0.1:3000
 
+      - name: End-to-end tests (guest multi-draft)
+        run: npx tsx scripts/e2e-guest-multi-draft.ts
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+
       - name: End-to-end tests (typeset layout)
         run: npx tsx scripts/e2e-typeset-layout.ts
         env:
@@ -151,6 +156,16 @@ jobs:
 
       - name: End-to-end tests (WeChat clipboard)
         run: npx tsx scripts/e2e-wechat-copy.ts
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+
+      - name: End-to-end tests (publish check)
+        run: npx tsx scripts/e2e-publish-check.ts
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+
+      - name: End-to-end tests (markdown modules)
+        run: npx tsx scripts/e2e-markdown-modules.ts
         env:
           E2E_BASE_URL: http://127.0.0.1:3000
 

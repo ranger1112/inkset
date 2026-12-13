@@ -130,7 +130,10 @@ async function checkFollowPreview(browser: import("puppeteer-core").Browser) {
       markdown,
     );
     await page.waitForFunction(() =>
-      localStorage.getItem("inkset:draft")?.includes("第 90 段"),
+      Object.entries(localStorage).some(
+        ([key, value]) =>
+          key.startsWith("inkset:guest:draft:") && value?.includes("第 90 段"),
+      ),
     );
 
     await page.locator("button[aria-label='预览跟随']").click();
@@ -324,7 +327,10 @@ async function checkMobileScrollAndCopy(browser: import("puppeteer-core").Browse
       markdown,
     );
     await page.waitForFunction(() =>
-      localStorage.getItem("inkset:draft")?.includes("第 90 段"),
+      Object.entries(localStorage).some(
+        ([key, value]) =>
+          key.startsWith("inkset:guest:draft:") && value?.includes("第 90 段"),
+      ),
     );
 
     await page.locator("nav[aria-label='排版视图'] button::-p-text(预览)").click();
