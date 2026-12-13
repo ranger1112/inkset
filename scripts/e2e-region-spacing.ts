@@ -25,6 +25,15 @@ async function value(page: Page, label: string) {
   return page.$eval(`input[aria-label="${label}"]`, input => (input as HTMLInputElement).value);
 }
 
+async function guestVariant(page: Page) {
+  return page.evaluate((themeSlug) => {
+    const id = new URL(location.href).searchParams.get("local");
+    return id
+      ? localStorage.getItem(`inkset:typeset-variant:guest:${id}:${themeSlug}`)
+      : localStorage.getItem("inkset:typeset-variant");
+  }, slug);
+}
+
 async function enter(page: Page, label: string, next: string) {
   await page.locator(`input[aria-label="${label}"]`).fill(next);
   await page.keyboard.press("Tab");
@@ -87,7 +96,7 @@ async function checkSpacing(browser: Browser, fallback: boolean) {
     await page.waitForSelector('select[aria-label="间距区域"]');
     const ids = await page.$$eval('select[aria-label="间距区域"] option', options => options.map(option => (option as HTMLOptionElement).value));
     assert.deepEqual(new Set(ids), new Set(["paragraph", ...cases.map(item => item.id), "page"]));
-    assert.equal(await page.evaluate(() => localStorage.getItem("inkset:typeset-variant")), null, "打开间距面板不应把主题写成微调");
+    assert.equal(await guestVariant(page), null, "打开间距面板不应把主题写成微调");
 
     // 单独修改每类块的上下值：一边改变后，另一边读数不应串改。
     for (const item of cases) {
@@ -114,7 +123,7 @@ async function checkSpacing(browser: Browser, fallback: boolean) {
       return [style.paddingTop, style.paddingBottom];
     });
     assert.deepEqual(paragraph, ["4px", "7px"]);
-    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("inkset:typeset-variant") ?? "null"));
+    const saved = JSON.parse((await guestVariant(page)) ?? "null");
     assert.equal(saved.tokens.paragraph.margin, "8px 0 14px");
     assert.equal(saved.tokens.image.margin, "6px auto 11px", "图片居中的左右 auto 不应被修改");
 
@@ -132,13 +141,13 @@ async function checkSpacing(browser: Browser, fallback: boolean) {
     for (const [region, label] of [["page", "页面顶部内留白"], ["paragraph", "正文段前留白"]]) {
       await page.select('select[aria-label="间距区域"]', region);
       const previous = await value(page, label);
-      const stored = await page.evaluate(() => localStorage.getItem("inkset:typeset-variant"));
+      const stored = await guestVariant(page);
       const units = await page.$$eval(`select[aria-label="${label}单位"] option`, options => options.map(option => (option as HTMLOptionElement).value));
       assert.equal(units.includes("auto"), false, "内留白不能提供 auto 选项");
       await page.locator(`input[aria-label="${label}"]`).fill("-4");
       await page.keyboard.press("Tab");
       assert.equal(await value(page, label), previous, "无效负内留白失焦后应恢复原值");
-      assert.equal(await page.evaluate(() => localStorage.getItem("inkset:typeset-variant")), stored, "负内留白不应写入 tokens");
+      assert.equal(await guestVariant(page), stored, "负内留白不应写入 tokens");
     }
 
     // 小数单位、0、区域切换及清空重输。
@@ -165,10 +174,10 @@ async function checkSpacing(browser: Browser, fallback: boolean) {
     await page.select('select[aria-label="间距区域"]', "h2");
     assert.equal(await value(page, "H2 标题上间距"), "1.25");
     assert.equal(await value(page, "H2 标题下间距"), "0");
-    const beforeReload = await page.evaluate(() => localStorage.getItem("inkset:typeset-variant"));
+    const beforeReload = await guestVariant(page);
     await page.reload({ waitUntil: "load" });
     await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="H2 标题上间距"]')?.value === "1.25");
-    assert.equal(await page.evaluate(() => localStorage.getItem("inkset:typeset-variant")), beforeReload);
+    assert.equal(await guestVariant(page), beforeReload);
     assert.equal(await page.$eval('select[aria-label="H2 标题上间距单位"]', el => (el as HTMLSelectElement).value), "em");
 
     const copied = await copy(page);
@@ -200,7 +209,10 @@ async function checkSpacing(browser: Browser, fallback: boolean) {
     // 清空中的输入在恢复原样时也必须回到当前主题，不遗留空白草稿。
     await page.locator('input[aria-label="H2 标题上间距"]').fill("");
     await page.locator("button::-p-text(恢复原样)").click();
-    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="H2 标题上间距"]')?.value === "40" && localStorage.getItem("inkset:typeset-variant") === null);
+    await page.waitForFunction(() =>
+      document.querySelector<HTMLInputElement>('input[aria-label="H2 标题上间距"]')?.value === "40" &&
+      !Object.keys(localStorage).some((key) => key.startsWith("inkset:typeset-variant:guest:")),
+    );
     assert.equal(await value(page, "H2 标题下间距"), "16");
     await page.select('select[aria-label="间距区域"]', "codeBlock");
     assert.equal(await value(page, "代码块上间距"), "20");
@@ -210,7 +222,7 @@ async function checkSpacing(browser: Browser, fallback: boolean) {
     await page.select('select[aria-label="间距区域"]', "h2");
     for (const decimal of ["0.0000001", "1000000000000000000000"]) {
       await enter(page, "H2 标题上间距", decimal);
-      const margin = await page.evaluate(() => JSON.parse(localStorage.getItem("inkset:typeset-variant") ?? "null").tokens.headings.h2.margin as string);
+      const margin = (JSON.parse((await guestVariant(page)) ?? "null").tokens.headings.h2.margin as string);
       assert.equal(margin.split(/\s+/)[0], `${decimal}px`);
     }
 
@@ -235,7 +247,9 @@ async function checkSpacing(browser: Browser, fallback: boolean) {
     await page.select('select[aria-label="图片上间距单位"]', "px");
     assert.equal(await value(page, "图片上间距"), "0", "从 auto 切换应从 0 开始而非伪造 16px");
     await page.locator("button::-p-text(恢复原样)").click();
-    await page.waitForFunction(() => localStorage.getItem("inkset:typeset-variant") === null);
+    await page.waitForFunction(() =>
+      !Object.keys(localStorage).some((key) => key.startsWith("inkset:typeset-variant:guest:")),
+    );
     await page.locator("button[data-theme-picker]").click();
     await page.waitForSelector("[role='option'][data-theme-slug='paper-minimal']");
     await page.locator("[role='option'][data-theme-slug='paper-minimal']").click();

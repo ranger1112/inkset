@@ -129,6 +129,11 @@ jobs:
         env:
           E2E_BASE_URL: http://127.0.0.1:3000
 
+      - name: End-to-end tests (guest multi-draft)
+        run: npx tsx scripts/e2e-guest-multi-draft.ts
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+
       - name: End-to-end tests (typeset layout)
         run: npx tsx scripts/e2e-typeset-layout.ts
         env:

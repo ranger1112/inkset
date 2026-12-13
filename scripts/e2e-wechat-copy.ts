@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { load } from "cheerio";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { seedThemes } from "../src/lib/themes";
+import { replaceMarkdown } from "./e2e/editor";
 
 const base = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 const slug = "vermilion-seal";
@@ -21,6 +22,15 @@ const markdown = [
   "- **示例**：保留代码", "  ```text", "  a  b", "  c", "  ```", "", "> 引用保留左右留白。", "", "结束。",
 ].join("\n");
 const normalize = (s: string) => s.replaceAll("\u00a0", " ").replace(/\r\n/g, "\n");
+
+async function guestVariant(page: Page) {
+  return page.evaluate((themeSlug) => {
+    const id = new URL(location.href).searchParams.get("local");
+    return id
+      ? localStorage.getItem(`inkset:typeset-variant:guest:${id}:${themeSlug}`)
+      : localStorage.getItem("inkset:typeset-variant");
+  }, slug);
+}
 
 async function copyAndPaste(page: Page) {
   // 上次复制的成功提示会保留 2200ms；先等回到 idle，再等本次复制完成。
@@ -233,14 +243,18 @@ async function checkPreviewAndClipboardPadding(browser: Browser, fallback: boole
         // 800px 下样式面板是独立视图，先切到「样式」再点恢复。
         await page.locator("nav[aria-label='排版视图'] button::-p-text(样式)").click();
         await page.locator("button::-p-text(恢复原样)").click();
-        await page.waitForFunction(() => localStorage.getItem("inkset:typeset-variant") === null && [...document.querySelectorAll("button")].some(b => b.textContent.trim() === "恢复原样" && b.disabled));
+        await page.waitForFunction(() =>
+          localStorage.getItem("inkset:typeset-variant") === null &&
+          !Object.keys(localStorage).some((key) => key.startsWith("inkset:typeset-variant:guest:")) &&
+          [...document.querySelectorAll("button")].some(b => b.textContent.trim() === "恢复原样" && b.disabled),
+        );
       } else {
-        await page.locator('textarea[aria-label="Markdown 正文"]').fill("## 普通文章\n\n没有列表的正文。");
+        await replaceMarkdown(page, "## 普通文章\n\n没有列表的正文。");
         await page.waitForFunction(() => document.querySelector(".theme-preview-content > section > p")?.textContent === "没有列表的正文。");
       }
       const { target, html, background } = await checkPagePadding(page, scenario === "reset" ? "32px" : "34px", scenario === "reset" ? "0px" : "22px");
       if (scenario !== "reset") {
-        const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("inkset:typeset-variant") ?? "null"));
+        const saved = JSON.parse((await guestVariant(page)) ?? "null");
         assert.deepEqual(saved, cached, "预览和复制都不应重写缓存中的 tokens");
         assert.equal(background, "rgb(18, 52, 86)", "缓存的背景微调应保留");
       } else {

@@ -10,18 +10,22 @@ import { LoginDialog } from "@/components/auth/LoginDialog";
 import { SiteNav } from "@/components/SiteNav";
 import { ThemeFavoriteButton } from "@/components/ThemeFavoriteButton";
 import { ThemePreview } from "@/components/ThemePreview";
+import { ArticleMenu } from "@/components/typeset/ArticleMenu";
 import { ThemePicker } from "@/components/typeset/ThemePicker";
 import { TokenEditor, type TokenGroup } from "@/components/typeset/TokenEditor";
 import { COLUMN_LIMITS, useColumnResize } from "@/components/typeset/useColumnResize";
 import {
-  GUEST_ARTICLE_KEY,
+  guestDraftTitle,
+  newGuestDraftId,
   readStorage,
   replaceHistoryUrl,
   setTypesetQuery,
+  themeVariantStorageKey,
   useArticleDraft,
   whenRouterStateReady,
   writeStorage,
   type CloudDraft,
+  type GuestDraftSummary,
 } from "@/components/typeset/useArticleDraft";
 import {
   ChevronLeftIcon,
@@ -48,12 +52,6 @@ import { tokensSchema, type ThemeTokens } from "@/lib/theme-schema";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 
 const STORAGE_VARIANT = "inkset:typeset-variant";
-const STORAGE_VARIANT_PREFIX = "inkset:typeset-variant:";
-
-/** 每个主题独立记住自己的微调；旧版单键保留给现有用户与测试。 */
-function variantStorageKey(slug: string) {
-  return `${STORAGE_VARIANT_PREFIX}${slug}`;
-}
 
 type MobileView = "editor" | "preview" | "tokens";
 type PreviewWidth = "auto" | 360 | 390 | 430;
@@ -326,7 +324,7 @@ export function TypesetWorkspace({
   const router = useRouter();
   const { markdown, dirty: dirtyMarkdown, ready, canUndo, conflict, unavailable, restored, saveState,
     savedAt, draftError, localSaveFailed, changeMarkdown, resolveConflict, persistDraft, saveAsNew,
-    stageLoginHandoff, loginHref, getLoginHref } =
+    stageLoginHandoff, loginHref, getLoginHref, guestId, guestDrafts, persistGuestNavigation } =
     useArticleDraft(user?.id, theme.slug, initialMarkdown, initialDraft, requestedDraftId, localId);
   const [switching, setSwitching] = useState(false);
   // 当前正在编辑的风格。保存成功后要回写 id，否则再点保存会重复建副本。
@@ -342,6 +340,9 @@ export function TypesetWorkspace({
   const [history, setHistory] = useState<TokenHistory>({ past: [], future: [] });
   // 分组重置 / 全部恢复后共用一个可见提示，附带撤销入口。
   const [styleNotice, setStyleNotice] = useState<TokenGroup | "all" | null>(null);
+  // 未登录按文档隔离微调；登录用户沿用原按主题缓存的规则。
+  const variantKey =
+    user || guestId ? themeVariantStorageKey(theme.slug, guestId) : null;
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -585,11 +586,11 @@ export function TypesetWorkspace({
   }
 
   useEffect(() => {
-    if (restoredRef.current || variant) return;
+    if (!variantKey || restoredRef.current || variant) return;
     restoredRef.current = true;
-    // 先读当前主题的独立缓存；旧版单键缓存兼容一次。
+    // 未登录按文档读；登录用户仍兼容旧版单主题键。
     const savedVariant =
-      readStorage(variantStorageKey(theme.slug)) ?? readStorage(STORAGE_VARIANT);
+      readStorage(variantKey) ?? (user ? readStorage(STORAGE_VARIANT) : null);
     if (!savedVariant) return;
     try {
       const parsed = JSON.parse(savedVariant) as { slug?: string; tokens?: ThemeTokens };
@@ -600,7 +601,7 @@ export function TypesetWorkspace({
     } catch {
       // 损坏的风格缓存直接忽略
     }
-  }, [theme.slug, variant]);
+  }, [theme.slug, user, variant, variantKey]);
 
   // 微调结果按主题分别缓存：换主题再换回来，之前的调整还在。
   // 旧版单键也写一份，现有用户和测试不需要迁移就能继续读。
@@ -661,16 +662,17 @@ export function TypesetWorkspace({
   }, [tokens, baseTokens]);
 
   useEffect(() => {
+    if (!variantKey) return;
     // 已保存风格的基准值也要缓存：换主题会丢掉 ?variant=，换回来时靠它恢复。
     if (!dirty && !activeVariant) {
-      writeStorage(variantStorageKey(theme.slug), null);
-      writeStorage(STORAGE_VARIANT, null);
+      writeStorage(variantKey, null);
+      if (user) writeStorage(STORAGE_VARIANT, null);
       return;
     }
     const payload = JSON.stringify({ slug: theme.slug, tokens });
-    writeStorage(variantStorageKey(theme.slug), payload);
-    writeStorage(STORAGE_VARIANT, payload);
-  }, [dirty, tokens, theme.slug, activeVariant]);
+    writeStorage(variantKey, payload);
+    if (user) writeStorage(STORAGE_VARIANT, payload);
+  }, [dirty, tokens, theme.slug, activeVariant, user, variantKey]);
 
   // 登录后的 ?save=1 只负责打开一次保存弹窗，随后从地址栏清掉。
   useEffect(() => {
@@ -886,8 +888,8 @@ export function TypesetWorkspace({
   }
 
   function clearVariantCache() {
-    writeStorage(variantStorageKey(theme.slug), null);
-    writeStorage(STORAGE_VARIANT, null);
+    if (variantKey) writeStorage(variantKey, null);
+    if (user) writeStorage(STORAGE_VARIANT, null);
   }
 
   /** 只把某一组属性恢复到当前风格的基准值，其它组保持不动。 */
@@ -968,20 +970,60 @@ export function TypesetWorkspace({
   async function switchTheme(nextSlug: string) {
     if (nextSlug === theme.slug || switching || conflict || unavailable) return;
     setSwitching(true);
-    const saved = await persistDraft(nextSlug);
-    if (!saved.ok) {
+
+    let savedId: string | null = null;
+    if (user) {
+      const saved = await persistDraft(nextSlug);
+      if (!saved.ok) {
+        setSwitching(false);
+        return;
+      }
+      savedId = saved.id;
+    } else if (!persistGuestNavigation(nextSlug)) {
+      // 本机写入失败时留在当前页，不能带着“已保存”的错觉换主题。
       setSwitching(false);
       return;
     }
-    // 未登录正文独立于主题：导航前落盘，下一张皮肤直接读同一篇。
-    if (!user) writeStorage(GUEST_ARTICLE_KEY, markdown);
+
     const url = new URL(window.location.href);
     url.pathname = `/typeset/${nextSlug}`;
     // 风格仅适用于当前主题；其余查询参数和文章随主题切换。
     url.searchParams.delete("variant");
-    if (saved.id) url.searchParams.set("draft", saved.id);
+    if (savedId) url.searchParams.set("draft", savedId);
     else url.searchParams.delete("draft");
     router.push(url.pathname + url.search + url.hash);
+  }
+
+  /**
+   * 菜单切稿前只保存真正有内容的当前稿：
+   * 首次进入的示例正文或刚新建的空白稿不必强行塞进「最近草稿」。
+   */
+  function prepareGuestMenuNavigation(): boolean {
+    if (user) return true;
+    const hasSummary = guestId
+      ? guestDrafts.some((draft) => draft.id === guestId)
+      : false;
+    if (!hasSummary && (markdown.trim() === "" || markdown === initialMarkdown)) {
+      return true;
+    }
+    return persistGuestNavigation();
+  }
+
+  function startGuestArticle(cloneStyle: boolean) {
+    if (user || !prepareGuestMenuNavigation()) return;
+    const id = newGuestDraftId();
+    if (cloneStyle) {
+      writeStorage(
+        themeVariantStorageKey(theme.slug, id),
+        JSON.stringify({ slug: theme.slug, tokens }),
+      );
+    }
+    router.push(`/typeset/${theme.slug}?local=${id}`);
+  }
+
+  function openGuestArticle(draft: GuestDraftSummary) {
+    if (!prepareGuestMenuNavigation()) return;
+    router.push(`/typeset/${draft.themeSlug}?local=${draft.id}`);
   }
 
   async function save(mode: "create" | "update") {
@@ -1356,6 +1398,17 @@ export function TypesetWorkspace({
           />
 
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-4 py-2.5">
+            {!user ? (
+              <ArticleMenu
+                title={guestDraftTitle(markdown)}
+                currentId={guestId}
+                drafts={guestDrafts}
+                themes={themes}
+                onNew={() => startGuestArticle(false)}
+                onClone={() => startGuestArticle(true)}
+                onOpen={openGuestArticle}
+              />
+            ) : null}
             <IconButton
               disabled={!ready || switching || conflict}
               onClick={() => changeMarkdown(SAMPLE_MARKDOWN, "replace")}

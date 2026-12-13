@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import puppeteer from "puppeteer-core";
+import { replaceMarkdown } from "./e2e/editor";
 
 const base = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 const marker = "# 主题切换连续性测试\n\n换一张皮肤，这篇文章不能丢。";
@@ -17,6 +18,13 @@ const executablePath = [
 assert.ok(executablePath, "请通过 CHROME_PATH 指定 Chrome");
 
 type Page = import("puppeteer-core").Page;
+
+async function guestDraft(page: Page) {
+  return page.evaluate(() => {
+    const id = new URL(location.href).searchParams.get("local");
+    return id ? localStorage.getItem(`inkset:guest:draft:${id}`) : null;
+  });
+}
 
 async function switchTheme(page: Page, slug: string) {
   await page.locator("button[data-theme-picker]").click();
@@ -46,22 +54,25 @@ async function main() {
     });
     await page.setViewport({ width: 1500, height: 1000 });
     await page.goto(`${base}/typeset/vermilion-seal`, { waitUntil: "load" });
+    await replaceMarkdown(page, marker);
     await page.waitForFunction(
-      () => document.querySelector("textarea[aria-label='Markdown 正文']") !== null,
-    );
-
-    await page.locator("textarea[aria-label='Markdown 正文']").fill(marker);
-    await page.waitForFunction(
-      (text) => localStorage.getItem("inkset:draft")?.includes(text),
+      (text) =>
+        Object.entries(localStorage).some(
+          ([key, value]) =>
+            key.startsWith("inkset:guest:draft:") && value?.includes(text),
+        ),
       {},
       "主题切换连续性测试",
     );
     await page.waitForFunction(() => document.body.innerText.includes("草稿已保存在本机"));
     await page.locator("input[aria-label='页面背景色值']").fill("#abcdef");
     await page.waitForFunction(() =>
-      localStorage
-        .getItem("inkset:typeset-variant:vermilion-seal")
-        ?.includes("#abcdef"),
+      Object.entries(localStorage).some(
+        ([key, value]) =>
+          key.startsWith("inkset:typeset-variant:guest:") &&
+          key.endsWith(":vermilion-seal") &&
+          value?.includes("#abcdef"),
+      ),
     );
 
     // 标题旁的主题选择器支持搜索；Esc 关闭后焦点回到标题，不落到 body。
@@ -106,10 +117,8 @@ async function main() {
       "换回原主题后正文仍需保留",
     );
     assert.ok(
-      await page.evaluate(() =>
-        localStorage.getItem("inkset:draft")?.includes("主题切换连续性测试"),
-      ),
-      "未登录草稿应跨主题共用同一份",
+      (await guestDraft(page))?.includes("主题切换连续性测试"),
+      "未登录换主题应保留同一份文档正文",
     );
 
     // 非法颜色不能清空预览
@@ -502,9 +511,7 @@ async function main() {
           }
         });
       `);
-      await blockedPage
-        .locator("textarea[aria-label='Markdown 正文']")
-        .fill("# 本机写入失败测试\n\n正文仍然可以编辑。");
+      await replaceMarkdown(blockedPage, "# 本机写入失败测试\n\n正文仍然可以编辑。");
       await blockedPage.waitForFunction(() =>
         document.body.innerText.includes("本机保存失败"),
       );
