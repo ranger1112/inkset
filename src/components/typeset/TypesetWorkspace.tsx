@@ -11,6 +11,7 @@ import { SiteNav } from "@/components/SiteNav";
 import { ThemeFavoriteButton } from "@/components/ThemeFavoriteButton";
 import { ThemePreview } from "@/components/ThemePreview";
 import { ArticleMenu } from "@/components/typeset/ArticleMenu";
+import { ModuleMenu } from "@/components/typeset/ModuleMenu";
 import { PublishCheckButton } from "@/components/typeset/PublishCheckButton";
 import { ThemePicker } from "@/components/typeset/ThemePicker";
 import { TokenEditor, type TokenGroup } from "@/components/typeset/TokenEditor";
@@ -374,6 +375,9 @@ export function TypesetWorkspace({
   // 预览点选模式：点中元素后只展开对应的样式分组。
   const [pickMode, setPickMode] = useState(false);
   const [pickHint, setPickHint] = useState("");
+  // 模块保存/插入依赖最近一次选择；失焦后 textarea 的 selection 仍可读，
+  // 但先记下来更稳，也方便菜单按钮在点击前知道选区长度。
+  const [editorSelection, setEditorSelection] = useState({ start: 0, end: 0 });
   const pickToggleRef = useRef<HTMLButtonElement>(null);
   // 编辑光标跟随：用户手动滚动预览后暂停，点「回到编辑位置」再恢复。
   const [followPreview, setFollowPreview] = useState(false);
@@ -1028,6 +1032,64 @@ export function TypesetWorkspace({
     router.push(`/typeset/${draft.themeSlug}?local=${draft.id}`);
   }
 
+  function captureEditorSelection(
+    event?: React.SyntheticEvent<HTMLTextAreaElement>,
+  ) {
+    const target =
+      event?.currentTarget ??
+      document.querySelector<HTMLTextAreaElement>(
+        "textarea[aria-label='Markdown 正文']",
+      );
+    if (!target) return;
+    setEditorSelection({
+      start: target.selectionStart,
+      end: target.selectionEnd,
+    });
+  }
+
+  function insertMarkdownModule(text: string) {
+    const block = text.trim();
+    if (!block) return;
+    const textarea = document.querySelector<HTMLTextAreaElement>(
+      "textarea[aria-label='Markdown 正文']",
+    );
+    const start = textarea?.selectionStart ?? editorSelection.start;
+    const end = textarea?.selectionEnd ?? editorSelection.end;
+    const before = markdown.slice(0, start);
+    const after = markdown.slice(end);
+    const lead = before
+      ? before.endsWith("\n\n")
+        ? ""
+        : before.endsWith("\n")
+          ? "\n"
+          : "\n\n"
+      : "";
+    const trail = after
+      ? after.startsWith("\n\n")
+        ? ""
+        : after.startsWith("\n")
+          ? "\n"
+          : "\n\n"
+      : "";
+    const insertion = `${lead}${block}${trail}`;
+    const next = `${before}${insertion}${after}`;
+    const caret = before.length + insertion.length;
+
+    changeMarkdown(next, "replace");
+    requestAnimationFrame(() => {
+      const element = document.querySelector<HTMLTextAreaElement>(
+        "textarea[aria-label='Markdown 正文']",
+      );
+      if (!element) return;
+      element.focus();
+      element.setSelectionRange(caret, caret);
+      setEditorSelection({ start: caret, end: caret });
+      const line = next.slice(0, caret).split("\n").length - 1;
+      const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight) || 24;
+      element.scrollTop = Math.max(0, line * lineHeight - element.clientHeight / 2);
+    });
+  }
+
   /** 检查项定位：桌面同时高亮预览块并选中 Markdown 原段；手机切回正文视图。 */
   function locatePublishIssue(issue: PublishIssue) {
     const mobile = isMobileLayout();
@@ -1432,9 +1494,18 @@ export function TypesetWorkspace({
             value={markdown}
             readOnly={!ready || switching || conflict}
             onChange={(event) => changeMarkdown(event.target.value)}
-            onSelect={() => followCaretIntoPreview()}
-            onKeyUp={() => followCaretIntoPreview()}
-            onClick={() => followCaretIntoPreview()}
+            onSelect={(event) => {
+              captureEditorSelection(event);
+              followCaretIntoPreview();
+            }}
+            onKeyUp={(event) => {
+              captureEditorSelection(event);
+              followCaretIntoPreview();
+            }}
+            onClick={(event) => {
+              captureEditorSelection(event);
+              followCaretIntoPreview();
+            }}
             spellCheck={false}
             aria-label="Markdown 正文"
             className="typeset-editor min-h-[340px] w-full flex-1 resize-none bg-card p-4 font-mono text-[13px] leading-6 outline-none transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent lg:min-h-0"
@@ -1452,6 +1523,11 @@ export function TypesetWorkspace({
                 onOpen={openGuestArticle}
               />
             ) : null}
+            <ModuleMenu
+              markdown={markdown}
+              selection={editorSelection}
+              onInsert={insertMarkdownModule}
+            />
             <IconButton
               disabled={!ready || switching || conflict}
               onClick={() => changeMarkdown(SAMPLE_MARKDOWN, "replace")}
