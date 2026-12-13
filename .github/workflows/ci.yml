@@ -159,6 +159,11 @@ jobs:
         env:
           E2E_BASE_URL: http://127.0.0.1:3000
 
+      - name: End-to-end tests (publish check)
+        run: npx tsx scripts/e2e-publish-check.ts
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+
       - name: End-to-end tests (region spacing)
         run: npx tsx scripts/e2e-region-spacing.ts
         env:

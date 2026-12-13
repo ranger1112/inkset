@@ -11,6 +11,7 @@ import { SiteNav } from "@/components/SiteNav";
 import { ThemeFavoriteButton } from "@/components/ThemeFavoriteButton";
 import { ThemePreview } from "@/components/ThemePreview";
 import { ArticleMenu } from "@/components/typeset/ArticleMenu";
+import { PublishCheckButton } from "@/components/typeset/PublishCheckButton";
 import { ThemePicker } from "@/components/typeset/ThemePicker";
 import { TokenEditor, type TokenGroup } from "@/components/typeset/TokenEditor";
 import { COLUMN_LIMITS, useColumnResize } from "@/components/typeset/useColumnResize";
@@ -48,6 +49,7 @@ import { renderMarkdown } from "@/lib/render";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
 import { stableStringify } from "@/lib/stable-json";
 import { countWords } from "@/lib/word-count";
+import type { PublishIssue } from "@/lib/publish-check";
 import { tokensSchema, type ThemeTokens } from "@/lib/theme-schema";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 
@@ -1026,6 +1028,45 @@ export function TypesetWorkspace({
     router.push(`/typeset/${draft.themeSlug}?local=${draft.id}`);
   }
 
+  /** 检查项定位：桌面同时高亮预览块并选中 Markdown 原段；手机切回正文视图。 */
+  function locatePublishIssue(issue: PublishIssue) {
+    const mobile = isMobileLayout();
+    const preview = document.querySelector(".theme-preview-content");
+    const article = preview?.querySelector(":scope > section");
+    const block = article?.children[issue.blockIndex] as HTMLElement | undefined;
+
+    if (block) {
+      block.setAttribute("data-publish-check", "true");
+      window.setTimeout(() => block.removeAttribute("data-publish-check"), 2400);
+    }
+
+    const container = previewScrollRef.current;
+    if (!mobile && block && container) {
+      const blockRect = block.getBoundingClientRect();
+      const containerRect = container.getBoundingClientRect();
+      container.scrollTop +=
+        blockRect.top -
+        containerRect.top -
+        container.clientHeight / 2 +
+        blockRect.height / 2;
+    }
+
+    const textarea = document.querySelector<HTMLTextAreaElement>(
+      "textarea[aria-label='Markdown 正文']",
+    );
+    const sourceIndex = issue.anchor ? markdown.indexOf(issue.anchor) : -1;
+    if (!textarea || sourceIndex < 0) return;
+
+    if (mobile) switchMobileView("editor");
+    requestAnimationFrame(() => {
+      textarea.focus();
+      textarea.setSelectionRange(sourceIndex, sourceIndex + issue.anchor.length);
+      const line = markdown.slice(0, sourceIndex).split("\n").length - 1;
+      const lineHeight = Number.parseFloat(getComputedStyle(textarea).lineHeight) || 24;
+      textarea.scrollTop = Math.max(0, line * lineHeight - textarea.clientHeight / 3);
+    });
+  }
+
   async function save(mode: "create" | "update") {
     setSaving(true);
     setSaveError("");
@@ -1300,6 +1341,8 @@ export function TypesetWorkspace({
           >
             <CompareIcon className="h-4 w-4" />
           </IconButton>
+
+          <PublishCheckButton html={html} onLocate={locatePublishIssue} />
 
           {/* 复制是全局主操作，始终放在顶栏；移动端顶栏会自然换行 */}
           <ClipboardButton html={html} compact />

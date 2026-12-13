@@ -165,6 +165,13 @@
   outline-offset: 2px;
 }
 
+/* 发布前检查定位：只标在工作台预览里，不会写进复制 HTML。 */
+.theme-preview-content [data-publish-check] {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+  background-color: rgba(184, 51, 25, 0.06);
+}
+
 /*
  * 编辑器光标：系统 I-beam 在纯白编辑区上容易看丢。
  * 用带白色描边的深色 I-beam，保证浅色/深色背景都看得见；

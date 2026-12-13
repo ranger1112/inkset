@@ -263,3 +263,14 @@ export function FileTextIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function ListChecksIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="m3 6 1.8 1.8L8 4.6" />
+      <path d="m3 13 1.8 1.8L8 11.6" />
+      <path d="m3 20 1.8 1.8L8 18.6" />
+      <path d="M12 6h9M12 13h9M12 20h9" />
+    </svg>
+  );
+}
