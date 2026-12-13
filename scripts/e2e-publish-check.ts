@@ -16,21 +16,36 @@ const executablePath = [
 
 assert.ok(executablePath, "请通过 CHROME_PATH 指定 Chrome");
 
+const formattedList = "- 列表**加粗**和 `代码`\n- [示例链接](https://example.com/very/long/path)";
+const tableHeader = [
+  "| 列一 | 列二 | 列三 | 列四 | 列五 | 列六 |",
+  "| --- | --- | --- | --- | --- | --- |",
+].join("\n");
+const secondTable = `${tableHeader}\n| 第二张表的内容 | 二 | 三 | 四 | 五 | 六 |`;
+const codeBlock = [
+  "```js",
+  "// 带有空行的代码块",
+  "",
+  'const veryLongVariableName = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";',
+  "```",
+].join("\n");
 const riskyMarkdown = [
   "# 检查排版测试",
   "",
-  "- 列表一",
-  "- 列表二",
+  "列一在两张表里重复出现。",
   "",
-  "| 列一 | 列二 | 列三 | 列四 | 列五 | 列六 |",
-  "| --- | --- | --- | --- | --- | --- |",
-  "| 一段很长的单元格内容 | 二 | 三 | 四 | 五 | 六 |",
+  "[ref]: /example",
   "",
-  "[示例链接](https://example.com/very/long/path)",
+  "<div>转义的 HTML</div>",
   "",
-  "```js",
-  'const veryLongVariableName = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";',
-  "```",
+  formattedList,
+  "",
+  tableHeader,
+  "| 第一张表的内容 | 二 | 三 | 四 | 五 | 六 |",
+  "",
+  secondTable,
+  "",
+  codeBlock,
 ].join("\n");
 
 async function setEditor(page: import("puppeteer-core").Page, text: string) {
@@ -64,6 +79,28 @@ async function waitReady(page: import("puppeteer-core").Page) {
   );
 }
 
+async function assertLocation(
+  page: import("puppeteer-core").Page,
+  source: string,
+  previewText: string,
+) {
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute("aria-label") === "Markdown 正文",
+  );
+  const located = await page.$eval(editor, (textarea) => {
+    const input = textarea as HTMLTextAreaElement;
+    return {
+      start: input.selectionStart,
+      selected: input.value.slice(input.selectionStart, input.selectionEnd),
+      highlighted: Array.from(document.querySelectorAll("[data-publish-check]"), (el) => el.textContent),
+    };
+  });
+  assert.equal(located.start, riskyMarkdown.indexOf(source), "应定位到指定块的起始位置");
+  assert.equal(located.selected, source, "应选中包含格式标记的完整 Markdown 原段");
+  assert.equal(located.highlighted.length, 1, "只高亮当前定位的块");
+  assert.ok(located.highlighted[0]?.includes(previewText), "应高亮对应预览块");
+}
+
 async function main() {
   const browser = await puppeteer.launch({ executablePath, headless: true });
   const context = await browser.createBrowserContext();
@@ -86,6 +123,7 @@ async function main() {
       () => document.querySelector(".theme-preview-content")?.textContent?.includes("检查排版测试"),
     );
 
+    await page.locator("button[aria-label='预览跟随']").click();
     const checkButton = 'button[aria-label^="检查排版"]';
     await page.locator(checkButton).click();
     await page.waitForSelector("[role='dialog'][aria-label='发布前检查']");
@@ -100,25 +138,18 @@ async function main() {
       );
     }
 
-    // 点击表格问题：预览块高亮，编辑区光标定位到原表格。
-    await page.locator("[data-publish-issue='table']").click();
-    await page.waitForFunction(
-      () =>
-        document.activeElement?.getAttribute("aria-label") === "Markdown 正文" &&
-        document.querySelectorAll("[data-publish-check]").length === 1,
-    );
-    const located = await page.evaluate(() => {
-      const textarea = document.querySelector<HTMLTextAreaElement>(
-        "textarea[aria-label='Markdown 正文']",
-      );
-      const selected = textarea ? textarea.value.slice(textarea.selectionStart, textarea.selectionEnd) : "";
-      return {
-        selected,
-        highlighted: document.querySelector("[data-publish-check]")?.textContent ?? "",
-      };
-    });
-    assert.ok(located.selected.length > 0, "定位后应选中 Markdown 原段");
-    assert.ok(located.highlighted.includes("列一"), "定位后应高亮对应预览块");
+    const tables = await page.$$("[data-publish-issue='table']");
+    assert.equal(tables.length, 2);
+    await tables[1].click();
+    await assertLocation(page, secondTable, "第二张表的内容");
+
+    await page.locator(checkButton).click();
+    await page.locator("[data-publish-issue='list']").click();
+    await assertLocation(page, formattedList, "列表加粗");
+
+    await page.locator(checkButton).click();
+    await page.locator("[data-publish-issue='code']").click();
+    await assertLocation(page, codeBlock, "veryLongVariableName");
 
     // 定位标记只存在于工作台 DOM，不能进入剪贴板。
     await page.locator("button::-p-text(复制到公众号)").click();
@@ -163,6 +194,7 @@ async function main() {
         .querySelector(".theme-preview-content")
         ?.textContent?.includes("检查排版测试"),
     );
+    await page.locator("nav[aria-label='排版视图'] button::-p-text(预览)").click();
     await page.locator(checkButton).click();
     const panelBox = await page.evaluate(() => {
       const panel = document.querySelector("[role='dialog'][aria-label='发布前检查']");
@@ -174,9 +206,11 @@ async function main() {
       panelBox && panelBox.left >= 0 && panelBox.right <= 390,
       `390px 下检查面板应完整可见，实际 ${JSON.stringify(panelBox)}`,
     );
+    await page.locator("[data-publish-issue='link']").click();
+    await assertLocation(page, formattedList, "示例链接");
 
     console.log(
-      "PASS 发布前检查：列表/宽表格/外链/长代码提示、定位原段、复制不带标记、正文变化更新、390px 不溢出",
+      "PASS 发布前检查：同名表格、格式列表、长代码和外链定位，复制不带标记，正文变化更新，390px 预览切回正文",
     );
   } finally {
     await browser.close();

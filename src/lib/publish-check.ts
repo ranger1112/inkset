@@ -1,3 +1,5 @@
+import { marked } from "marked";
+
 export type PublishIssueKind = "list" | "table" | "link" | "code";
 
 export type PublishIssue = {
@@ -8,16 +10,26 @@ export type PublishIssue = {
   detail: string;
   /** 对应预览根 section 下的第几个块，用来定位原文。 */
   blockIndex: number;
-  /** 在 Markdown 里也能搜到的一小段文字，用来定位编辑区光标。 */
-  anchor: string;
 };
 
 function textOf(element: Element | null) {
   return (element?.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
-function anchorOf(element: Element | null) {
-  return textOf(element).slice(0, 32);
+/** 输入取 textarea.value，与 marked 一样使用 LF 换行，偏移可直接用于选区。 */
+export function markdownBlockRanges(source: string) {
+  const ranges: { start: number; end: number }[] = [];
+  let cursor = 0;
+  for (const token of marked.lexer(source, { gfm: true, breaks: true })) {
+    // 重复的链接定义可能被 lexer 略过，按原文顺序定位完整块。
+    const start = source.indexOf(token.raw, cursor);
+    if (start < 0) break;
+    cursor = start + token.raw.length;
+    // renderMarkdown 将原始 HTML 转成文本，这三类都不占 article.children 的位置。
+    if (token.type === "space" || token.type === "def" || token.type === "html") continue;
+    ranges.push({ start, end: start + token.raw.replace(/\n+$/, "").length });
+  }
+  return ranges;
 }
 
 /**
@@ -51,7 +63,6 @@ export function inspectPublishHtml(html: string): PublishIssue[] {
         title: "列表会转换为段落",
         detail: `${items} 个列表项会导出为带符号的段落，缩进保留，但公众号里不再是列表结构。`,
         blockIndex,
-        anchor: anchorOf(lists[0].querySelector("li")),
       });
     }
 
@@ -81,7 +92,6 @@ export function inspectPublishHtml(html: string): PublishIssue[] {
             ? `约 ${columns} 列，估算最小宽度 ${Math.round(estimate)}px；公众号正文可能横向裁切。`
             : `约 ${columns} 列，窄屏下每列会很窄，复制后可能挤压或横向裁切。`,
           blockIndex,
-          anchor: anchorOf(table.querySelector("th, td")),
         });
       }
     }
@@ -120,7 +130,6 @@ export function inspectPublishHtml(html: string): PublishIssue[] {
         title: "外链可能无法点击",
         detail: `${linkTargets.length} 个外链会以「文字 + URL」展示，公众号可能改写或去掉跳转，建议把链接放到文末。`,
         blockIndex,
-        anchor: linkTargets[0].slice(0, 48),
       });
     }
 
@@ -136,7 +145,6 @@ export function inspectPublishHtml(html: string): PublishIssue[] {
           title: "代码长行可能溢出",
           detail: `最长一行 ${longest} 个字符，公众号不会保留代码横向滚动，建议手动换行。`,
           blockIndex,
-          anchor: lines.find((line) => line.length > 48)?.trim().slice(0, 32) ?? "",
         });
       }
     }

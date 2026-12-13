@@ -50,7 +50,7 @@ import { renderMarkdown } from "@/lib/render";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
 import { stableStringify } from "@/lib/stable-json";
 import { countWords } from "@/lib/word-count";
-import type { PublishIssue } from "@/lib/publish-check";
+import { markdownBlockRanges, type PublishIssue } from "@/lib/publish-check";
 import { tokensSchema, type ThemeTokens } from "@/lib/theme-schema";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 
@@ -198,26 +198,6 @@ function clearPickMarks() {
     node.removeAttribute("data-picked");
     node.removeAttribute("data-pick-hover");
   });
-}
-
-function normalizedPreviewText(value: string) {
-  return value.replace(/\s+/g, "").slice(0, 40);
-}
-
-/** 从光标所在的空行分隔块里取一个足够独特的文本签名。 */
-function caretBlockSignature(value: string, position: number) {
-  const start = value.lastIndexOf("\n\n", Math.max(0, position - 1)) + 2;
-  const end = value.indexOf("\n\n", position);
-  const block = value.slice(start, end === -1 ? undefined : end);
-  const line = block.split("\n").find((item) => item.trim());
-  if (!line) return "";
-  return normalizedPreviewText(
-    line
-      .replace(/^#{1,6}\s+/, "")
-      .replace(/^>\s?/, "")
-      .replace(/^[-*+]\s+/, "")
-      .replace(/^\d+\.\s+/, ""),
-  );
 }
 
 function isMobileLayout() {
@@ -383,7 +363,12 @@ export function TypesetWorkspace({
   // 编辑光标跟随：用户手动滚动预览后暂停，点「回到编辑位置」再恢复。
   const [followPreview, setFollowPreview] = useState(false);
   const [followPaused, setFollowPaused] = useState(false);
-  const followScrollRef = useRef(false);
+  const followScrollRef = useRef<number | undefined>(undefined);
+  const highlightTimer = useRef<number | undefined>(undefined);
+  const blockCache = useRef<{
+    source: string;
+    ranges: ReturnType<typeof markdownBlockRanges>;
+  } | null>(null);
   // 预览纸面的实测宽度：390px 是上限，窄屏实际只有 348px 左右。
   const [paperWidth, setPaperWidth] = useState(390);
 
@@ -462,6 +447,25 @@ export function TypesetWorkspace({
     setMobileView(next);
   }
 
+  // 只在定位或开启跟随时解析，移动光标复用同一份块范围。
+  function sourceBlocks(source: string) {
+    if (blockCache.current?.source !== source) {
+      blockCache.current = { source, ranges: markdownBlockRanges(source) };
+    }
+    return blockCache.current.ranges;
+  }
+
+  function scrollPreviewTo(container: HTMLElement, block: Element, center = false) {
+    const rect = block.getBoundingClientRect();
+    const inset = center ? (container.clientHeight - rect.height) / 2 : 24;
+    container.scrollTop += rect.top - container.getBoundingClientRect().top - inset;
+    // 程序滚动触发的 scroll 事件不要误判成用户手动滚动。
+    window.clearTimeout(followScrollRef.current);
+    followScrollRef.current = window.setTimeout(() => {
+      followScrollRef.current = undefined;
+    }, 120);
+  }
+
   /** 把光标所在段落滚到预览顶部附近；force 用于开启 / 恢复跟随的瞬间。 */
   function followCaretIntoPreview(force = false) {
     if (!force && (!followPreview || followPaused)) return;
@@ -470,19 +474,12 @@ export function TypesetWorkspace({
     );
     const container = previewScrollRef.current;
     if (!textarea || !container || container.getClientRects().length === 0) return;
-    const signature = caretBlockSignature(textarea.value, textarea.selectionStart);
-    if (!signature) return;
-    const target = [...container.querySelectorAll<HTMLElement>(PREVIEW_BLOCK_SELECTOR)].find(
-      (node) => normalizedPreviewText(node.textContent ?? "").includes(signature),
+    const position = textarea.selectionStart;
+    const index = sourceBlocks(textarea.value).findIndex(
+      ({ start, end }) => start <= position && position <= end,
     );
-    if (!target) return;
-    followScrollRef.current = true;
-    container.scrollTop +=
-      target.getBoundingClientRect().top - container.getBoundingClientRect().top - 24;
-    // 程序滚动触发的 scroll 事件不要误判成用户手动滚动。
-    window.setTimeout(() => {
-      followScrollRef.current = false;
-    }, 120);
+    const target = container.querySelector(".theme-preview-content > section")?.children[index];
+    if (target) scrollPreviewTo(container, target);
   }
 
   function togglePickMode() {
@@ -1085,37 +1082,29 @@ export function TypesetWorkspace({
   /** 检查项定位：桌面同时高亮预览块并选中 Markdown 原段；手机切回正文视图。 */
   function locatePublishIssue(issue: PublishIssue) {
     const mobile = isMobileLayout();
-    const preview = document.querySelector(".theme-preview-content");
-    const article = preview?.querySelector(":scope > section");
-    const block = article?.children[issue.blockIndex] as HTMLElement | undefined;
-
-    if (block) {
-      block.setAttribute("data-publish-check", "true");
-      window.setTimeout(() => block.removeAttribute("data-publish-check"), 2400);
-    }
-
     const container = previewScrollRef.current;
-    if (!mobile && block && container) {
-      const blockRect = block.getBoundingClientRect();
-      const containerRect = container.getBoundingClientRect();
-      container.scrollTop +=
-        blockRect.top -
-        containerRect.top -
-        container.clientHeight / 2 +
-        blockRect.height / 2;
+    const article = container?.querySelector(".theme-preview-content > section");
+    const block = article?.children[issue.blockIndex];
+    if (block && container) {
+      window.clearTimeout(highlightTimer.current);
+      article.querySelector("[data-publish-check]")?.removeAttribute("data-publish-check");
+      block.setAttribute("data-publish-check", "true");
+      highlightTimer.current = window.setTimeout(() => block.removeAttribute("data-publish-check"), 2400);
+      if (!mobile) scrollPreviewTo(container, block, true);
     }
 
     const textarea = document.querySelector<HTMLTextAreaElement>(
       "textarea[aria-label='Markdown 正文']",
     );
-    const sourceIndex = issue.anchor ? markdown.indexOf(issue.anchor) : -1;
-    if (!textarea || sourceIndex < 0) return;
+    if (!textarea) return;
+    const range = sourceBlocks(textarea.value)[issue.blockIndex];
+    if (!range) return;
 
     if (mobile) switchMobileView("editor");
     requestAnimationFrame(() => {
       textarea.focus();
-      textarea.setSelectionRange(sourceIndex, sourceIndex + issue.anchor.length);
-      const line = markdown.slice(0, sourceIndex).split("\n").length - 1;
+      textarea.setSelectionRange(range.start, range.end);
+      const line = textarea.value.slice(0, range.start).split("\n").length - 1;
       const lineHeight = Number.parseFloat(getComputedStyle(textarea).lineHeight) || 24;
       textarea.scrollTop = Math.max(0, line * lineHeight - textarea.clientHeight / 3);
     });
