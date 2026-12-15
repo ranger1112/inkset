@@ -1,6 +1,6 @@
 import { marked } from "marked";
 
-export type PublishIssueKind = "list" | "table" | "link" | "code";
+export type PublishIssueKind = "list" | "table" | "link" | "code" | "image";
 
 export type PublishIssue = {
   id: string;
@@ -49,6 +49,21 @@ export function inspectPublishHtml(html: string): PublishIssue[] {
   const issues: PublishIssue[] = [];
 
   Array.from(article.children).forEach((block, blockIndex) => {
+    const images = block.querySelectorAll("img");
+    if (images.length) {
+      const missing = block.querySelectorAll("img[data-inkset-image]:not([src])").length;
+      issues.push({
+        id: `image-${blockIndex}`,
+        kind: "image",
+        level: missing ? "warning" : "info",
+        title: missing ? "本机缺少图片" : "粘贴后核对图片",
+        detail: missing
+          ? `此处有 ${missing} 张图片在当前浏览器中无法读取，复制时会保留缺图标记。`
+          : `此处有 ${images.length} 张图片。请在公众号草稿中核对，缺图可从「图片」面板单独复制或下载本机原图。`,
+        blockIndex,
+      });
+    }
+
     const lists = Array.from(block.querySelectorAll("ul, ol"));
     if (block.matches("ul, ol")) lists.unshift(block);
     if (lists.length) {

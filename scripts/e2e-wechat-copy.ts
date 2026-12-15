@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { load } from "cheerio";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { seedThemes } from "../src/lib/themes";
@@ -128,7 +128,7 @@ async function checkPagePadding(page: Page, vertical: string, horizontal: string
   }, copied.html);
   assert.deepEqual(geometry.horizontalPadding, ["0px", "0px"], "仅剪贴板清除文章根节点左右 padding");
   assert.deepEqual(geometry.horizontalMargin, ["0px", "0px"], "剪贴板文章不应额外缩窄公众号正文");
-  assert.deepEqual(geometry.verticalPadding, [vertical, vertical], "复制应保留上下边距");
+  assert.deepEqual(geometry.verticalPadding, ["0px", vertical], "复制应清除顶部边距并保留底部边距");
   assert.equal(geometry.paragraphWidth, 353, "393px 接收区扣除宿主左右各 20px 后，正文应占满 353px");
   assert.equal(geometry.background, preview.background, "复制应保留文章背景");
   assert.deepEqual(geometry.nestedPadding, preview.nestedPadding, "复制不应改变内层代码块、引用的边距");
@@ -266,7 +266,81 @@ async function checkPreviewAndClipboardPadding(browser: Browser, fallback: boole
       }
       await target.evaluate(el => el.remove());
     }
-    console.log(`PASS ${fallback ? "兼容复制" : "ClipboardItem"}：预览左右 20px，缓存 tokens 原样保留；缓存、reset 和无列表文章的复制左右均为 0，393px 接收区正文宽 353px`);
+    console.log(`PASS ${fallback ? "兼容复制" : "ClipboardItem"}：预览左右 20px、上下保留；缓存 tokens 原样保留；缓存、reset 和无列表文章的复制左右与顶部均为 0，393px 接收区正文宽 353px`);
+  } finally {
+    await context.close();
+  }
+}
+
+async function checkLocalImages(browser: Browser) {
+  const context = await browser.createBrowserContext();
+  try {
+    await context.overridePermissions(new URL(base).origin, ["clipboard-read", "clipboard-write", "clipboard-sanitized-write"]);
+    const page = await context.newPage();
+    await page.setViewport({ width: 1440, height: 1000 });
+    await page.goto(`${base}/typeset/${slug}`, { waitUntil: "load" });
+    await replaceMarkdown(page, "本机配图测试");
+    const input = await page.waitForSelector("input[type=file][multiple]");
+    assert.ok(input);
+    await input.uploadFile("docs/editor.png");
+    const waitForImages = (count: number) => page.waitForFunction(expected => {
+      const images = document.querySelectorAll<HTMLImageElement>(".theme-preview-content img");
+      return images.length === expected && [...images].every(image => image.naturalWidth > 0);
+    }, {}, count);
+    await waitForImages(1);
+
+    const editor = "textarea[aria-label='Markdown 正文']";
+    await page.$eval(editor, (textarea, png) => {
+      const input = textarea as HTMLTextAreaElement;
+      input.setSelectionRange(input.value.length, input.value.length);
+      const clipboardData = new DataTransfer();
+      const bytes = Uint8Array.from(atob(png), char => char.charCodeAt(0));
+      clipboardData.items.add(new File([bytes], "截图.png", { type: "image/png" }));
+      input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      // 保存图片期间用户改变了选区，完成时只能替换发起粘贴时的选区。
+      input.select();
+    }, readFileSync("docs/account.png").toString("base64"));
+    await waitForImages(2);
+    await page.reload();
+    await waitForImages(2);
+    const source = await page.$eval(editor, el => (el as HTMLTextAreaElement).value);
+    assert.equal(new Set(source.match(/inkset-image:[a-f\d-]{36}/g)).size, 2, "草稿应保存两张图片的独立引用");
+    assert.ok(source.includes("本机配图测试") && !/data:image|blob:/.test(source));
+
+    await page.locator("button[aria-label='插入图片']").click();
+    await page.locator("button[aria-label='复制图片 editor.png']").click();
+    await page.waitForFunction(() => document.querySelector("dialog[open]")?.textContent?.includes("已复制"));
+    assert.ok(await page.evaluate(async () => {
+      const items = await navigator.clipboard.read();
+      return items.some((item) => item.types.includes("image/png"));
+    }), "单独复制应提供可粘贴的 PNG 图片");
+    await page.keyboard.press("Escape");
+
+    for (const fallback of [false, true]) {
+      if (fallback) {
+        await page.evaluate(() => {
+          Object.defineProperty(window, "ClipboardItem", { value: undefined });
+        });
+      }
+      const { html, plain } = await copyAndPaste(page);
+      const sources = load(html)("img").map((_, image) => image.attribs.src).get();
+      assert.equal(new Set(sources).size, 2, "粘贴后应保留两张不同的图片");
+      assert.ok(sources.every(src => src.startsWith("data:image/png;base64,")), "富文本应嵌入 PNG 数据");
+      assert.ok(!/inkset-image:|blob:|data-inkset-image/.test(html) && plain.includes("editor"), "复制后保留图片说明并移除本机引用");
+    }
+    await replaceMarkdown(page, "正文\n\n![图注](inkset-image:01234567-0011-4000-aabb-123456789abc)");
+    await page.waitForFunction(() => document.body.innerText.includes("本机缺少 1 张图片"));
+    await page.locator("button[aria-label^='检查排版']").click();
+    await page.locator("[data-publish-issue='image']").click();
+    await page.waitForFunction(() => document.activeElement?.tagName === "TEXTAREA");
+    const selected = await page.$eval(editor, el => {
+      const input = el as HTMLTextAreaElement;
+      return input.value.slice(input.selectionStart, input.selectionEnd);
+    });
+    assert.ok(selected.startsWith("![图注]"), "应定位到缺图的原段");
+    const missing = await copyAndPaste(page);
+    assert.ok(missing.html.includes("【缺图 · 图注】") && !missing.html.includes("inkset-image:"));
+    console.log("PASS 本机选图和截图粘贴、选区保护、刷新恢复、单图复制、两种剪贴板路径内嵌图片、缺图定位");
   } finally {
     await context.close();
   }
@@ -283,6 +357,7 @@ async function main() {
     await checkCopy(browser, true);
     await checkPreviewAndClipboardPadding(browser, false);
     await checkPreviewAndClipboardPadding(browser, true);
+    await checkLocalImages(browser);
   } finally {
     await browser.close();
   }

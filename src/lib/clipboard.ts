@@ -1,5 +1,7 @@
+import { imageDataUrl, type LocalImage } from "./local-images";
+
 /** 清除与公众号自带留白重复的外层边距，并用普通段落导出列表。 */
-function wechatClipboardContent(source: string) {
+function wechatClipboardContent(source: string, imageUrls?: Map<string, string>) {
   const template = document.createElement("template");
   template.innerHTML = source;
   const root = template.content.firstElementChild;
@@ -7,8 +9,11 @@ function wechatClipboardContent(source: string) {
     const article = root as HTMLElement;
     article.style.paddingLeft = "0";
     article.style.paddingRight = "0";
+    // 公众号正文自带顶部位置，保留主题上内边距会在首段前留下删不掉的空白。
+    article.style.paddingTop = "0";
     article.style.marginLeft = "0";
     article.style.marginRight = "0";
+    article.style.marginTop = "0";
   }
   const lists = Array.from(template.content.querySelectorAll<HTMLOListElement | HTMLUListElement>("ol, ul"));
   // 先处理子列表。外层缩进和主题边距留在各自的 section 上，自然保留嵌套层级。
@@ -25,6 +30,16 @@ function wechatClipboardContent(source: string) {
       }
     }
     list.replaceWith(group);
+  }
+
+  for (const img of template.content.querySelectorAll<HTMLImageElement>("img[data-inkset-image]")) {
+    const url = imageUrls?.get(img.dataset.inksetImage!);
+    if (url) {
+      img.src = url;
+      img.removeAttribute("data-inkset-image");
+    } else {
+      img.replaceWith(`【缺图 · ${img.alt}】`);
+    }
   }
 
   // 在生成纯文本前保留富文本，确保 br 和 img 在 text/html 中仍是原来的元素。
@@ -78,14 +93,25 @@ function appendListItem(group: HTMLElement, item: HTMLLIElement, marker: string,
   if (needsMarker) startRow();
 }
 
-export async function copyRichHtml(source: string): Promise<boolean> {
-  const { html, plain } = wechatClipboardContent(source);
+async function embedImages(source: string, images: LocalImage[]) {
+  const urls = new Map<string, string>();
+  for (const { id, blob } of images) urls.set(id, await imageDataUrl(blob));
+  return wechatClipboardContent(source, urls);
+}
+
+export async function copyRichHtml(source: string, images: LocalImage[] = []): Promise<boolean> {
+  const content = images.length ? embedImages(source, images) : wechatClipboardContent(source);
   if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
     try {
+      // 在点击事件内写入剪贴板，图片编码由 ClipboardItem 等待。
+      const format = (key: "html" | "plain") => {
+        const encode = (text: string) => new Blob([text], { type: `text/${key}` });
+        return content instanceof Promise ? content.then((result) => encode(result[key])) : encode(content[key]);
+      };
       await navigator.clipboard.write([
         new ClipboardItem({
-          "text/html": new Blob([html], { type: "text/html" }),
-          "text/plain": new Blob([plain], { type: "text/plain" }),
+          "text/html": format("html"),
+          "text/plain": format("plain"),
         }),
       ]);
       return true;
@@ -94,6 +120,9 @@ export async function copyRichHtml(source: string): Promise<boolean> {
     }
   }
 
+  const result = content instanceof Promise ? await content.catch(() => null) : content;
+  if (!result) return false;
+  const { html, plain } = result;
   const container = document.createElement("div");
   container.contentEditable = "true";
   container.innerHTML = html;

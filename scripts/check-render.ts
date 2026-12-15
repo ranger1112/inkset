@@ -307,10 +307,10 @@ check("默认外框保留语言标签", plainHtml.includes(">js<"));
 const macTokens = JSON.parse(JSON.stringify(seedThemes[0].tokens));
 macTokens.codeBlock.frame = "mac";
 const macHtml = renderMarkdown(CODE_MD, macTokens, { mode: "wechat" });
-check("mac 外框有红色圆点", macHtml.includes("background:#ff5f57"));
-check("mac 外框有黄色圆点", macHtml.includes("background:#febc2e"));
-check("mac 外框有绿色圆点", macHtml.includes("background:#28c840"));
-check("mac 外框圆点是圆形的", macHtml.includes("border-radius:50%"));
+check("mac 外框有红色圆点", macHtml.includes("color:#ff5f57"));
+check("mac 外框有黄色圆点", macHtml.includes("color:#febc2e"));
+check("mac 外框有绿色圆点", macHtml.includes("color:#28c840"));
+check("mac 外框圆点使用文字字符，避免公众号丢弃空 span", macHtml.includes(">●</span>"));
 check("mac 外框语言名仍在", macHtml.includes(">js<"));
 check("mac 外框标题栏包住浮动元素", macHtml.includes("overflow:hidden"));
 // 语言名进入标题栏：带 float:right，而不是原来单独占一行的标签

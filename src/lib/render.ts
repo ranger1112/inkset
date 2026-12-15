@@ -122,7 +122,13 @@ function joinListSoftBreaks(html: string): string {
 export function renderMarkdown(
   markdown: string,
   tokens: ThemeTokens,
-  options: { mode?: RenderMode; breaks?: boolean } = {},
+  options: {
+    mode?: RenderMode;
+    breaks?: boolean;
+    localImages?: boolean;
+    /** 导出给公众号时去掉页面顶部留白，避免首段前出现无法删除的空白。 */
+    stripTopPadding?: boolean;
+  } = {},
 ) {
   const mode = options.mode ?? "wechat";
   const renderer = new marked.Renderer();
@@ -172,14 +178,14 @@ export function renderMarkdown(
   /**
    * Mac 窗口风格标题栏：左侧三个圆点，右侧语言名。
    *
-   * 圆点用 inline-block + border-radius:50%，语言名用 float:right
-   * 贴到同一条线上；外层 overflow:hidden 用来包住浮动子元素，
-   * 否则标题栏会塌陷成 0 高。
+   * 公众号粘贴会丢弃没有文字的空 span，所以圆点用带颜色的 ● 字符承载，
+   * 不依赖背景色和圆角；语言名用 float:right 贴到同一条线上，外层
+   * overflow:hidden 用来包住浮动子元素，否则标题栏会塌陷成 0 高。
    */
   function macTitleBar(lang: string): string {
     const dots = MAC_DOTS.map(
       (color) =>
-        `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${color};margin-right:6px;vertical-align:middle;"></span>`,
+        `<span style="color:${color};font-size:12px;line-height:14px;margin-right:4px;vertical-align:middle;">●</span>`,
     ).join("");
     const langLabel = lang
       ? `<section style="${css({
@@ -406,6 +412,11 @@ export function renderMarkdown(
 
   renderer.image = function ({ href, title, text }: any) {
     const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
+    // 只有工作台可以解析本机图片。预览和复制各自填入实际来源。
+    const local = options.localImages && /^inkset-image:([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/.exec(href);
+    if (local) {
+      return `<img data-inkset-image="${local[1]}" alt="${escapeHtml(text || "图片")}"${titleAttr} style="${css(image)}">`;
+    }
     const src = isSafeUrl(href) ? href : "";
     if (!src) {
       // 不安全或空 src：只留 alt 文本，避免浏览器去请求怪协议
@@ -428,6 +439,7 @@ export function renderMarkdown(
 
   const pageStyle = css({
     ...page,
+    ...(options.stripTopPadding ? { paddingTop: "0" } : {}),
     boxSizing: "border-box",
     wordBreak: "break-word",
     overflowWrap: "anywhere",

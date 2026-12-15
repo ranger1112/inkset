@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { copyRichHtml } from "@/lib/clipboard";
+import type { LocalImage } from "@/lib/local-images";
 import { CheckIcon, CopyIcon } from "@/components/icons";
 
 const labels = {
@@ -11,19 +12,16 @@ const labels = {
   error: "复制失败，点此重试",
 };
 
-function conversionDetail(conversion: string): string {
-  if (!conversion) return "";
-  return `公众号不支持列表和表格结构，复制时已转换：${conversion}。正文内容不变。`;
-}
-
 export function ClipboardButton({
   html,
+  images,
   disabled = false,
   compact = false,
   className = "",
   label,
 }: {
   html: string;
+  images?: LocalImage[];
   disabled?: boolean;
   /** 顶栏用的紧凑尺寸；移动端主按钮仍用默认尺寸。 */
   compact?: boolean;
@@ -36,16 +34,18 @@ export function ClipboardButton({
   const copied = state === "done" || state === "converted";
 
   async function copy() {
-    const ok = await copyRichHtml(html);
+    const ok = await copyRichHtml(html, images);
     if (!ok) {
       setState("error");
     } else {
       // 按本次实际输出统计转换数量，摘要和真实剪贴板结果保持一致。
       const lists = (html.match(/<(?:ul|ol)\b/gi) ?? []).length;
       const tables = (html.match(/<table\b/gi) ?? []).length;
+      const pictures = (html.match(/<img\b/gi) ?? []).length;
       const notes: string[] = [];
       if (lists) notes.push(`${lists} 个列表已转为段落`);
       if (tables) notes.push(`${tables} 个表格已应用内联样式`);
+      if (pictures) notes.push(`粘贴后请核对 ${pictures} 张图片`);
       setConversion(notes.join("，"));
       setState(notes.length ? "converted" : "done");
     }
@@ -64,10 +64,7 @@ export function ClipboardButton({
       type="button"
       onClick={copy}
       disabled={disabled || !html}
-      title={
-        conversionDetail(conversion) ||
-        "复制带样式正文，可直接粘贴到公众号编辑器"
-      }
+      title={copied && conversion ? conversion : "复制带样式正文，可直接粘贴到公众号编辑器"}
       className={`inline-flex shrink-0 items-center justify-center gap-1.5 border font-medium transition disabled:opacity-50 ${
         compact ? "h-9 px-3 text-xs" : "h-11 px-5 text-sm"
       } ${

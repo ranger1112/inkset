@@ -198,7 +198,8 @@ async function checkSpacing(browser: Browser, fallback: boolean) {
         codeText: root.querySelector("pre code")?.textContent,
       };
     }, copied);
-    assert.deepEqual(receipt.root, ["3px", "0px", "9px", "0px"]);
+    // 复制到公众号后顶部内留白清零，底部内留白保留。
+    assert.deepEqual(receipt.root, ["0px", "0px", "9px", "0px"]);
     assert.deepEqual(receipt.heading, ["26.25px", "0px", "21px"]);
     assert.deepEqual(receipt.code.slice(0, 2), ["6px", "11px"]);
     assert.notEqual(receipt.code[2], "0px", "代码块内部 padding 应保留");
