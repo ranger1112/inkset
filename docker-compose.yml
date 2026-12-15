@@ -48,6 +48,12 @@ services:
       # 仅本地/CI 调试用：生产部署绝对不要设置这两个变量
       AUTH_DEBUG_TOKENS: ${AUTH_DEBUG_TOKENS:-}
       CI_ALLOW_DEBUG_TOKENS: ${CI_ALLOW_DEBUG_TOKENS:-}
+      # 公众号草稿同步：凭证只留在服务端；WECHAT_MOCK=1 用于本地/CI
+      WECHAT_MOCK: ${WECHAT_MOCK:-}
+      WECHAT_APP_ID: ${WECHAT_APP_ID:-}
+      WECHAT_APP_SECRET: ${WECHAT_APP_SECRET:-}
+      WECHAT_ACCOUNT_NAME: ${WECHAT_ACCOUNT_NAME:-}
+      WECHAT_USER_ID: ${WECHAT_USER_ID:-}
     ports:
       # 只绑定本机：公网流量必须经过同机反向代理。
       # 如果反代跑在容器里，请把它接入 compose 网络并删除这条端口映射。

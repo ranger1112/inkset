@@ -33,6 +33,8 @@ jobs:
       AUTH_DEBUG_TOKENS: "1"
       # CI 用 next start（NODE_ENV=production），需要显式豁免才能拿到调试链接
       CI_ALLOW_DEBUG_TOKENS: "1"
+      # 公众号写入使用模拟服务，不触发真实微信接口
+      WECHAT_MOCK: "1"
       # 没有可信反向代理，按 IP 限流退化为共享桶
       TRUST_PROXY: "0"
       # 生产构建使用 Postgres 共享限流，覆盖内存实现
@@ -168,6 +170,12 @@ jobs:
         run: npx tsx scripts/e2e-markdown-modules.ts
         env:
           E2E_BASE_URL: http://127.0.0.1:3000
+
+      - name: End-to-end tests (WeChat draft sync)
+        run: npx tsx scripts/e2e-wechat-sync.ts
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+          WECHAT_MOCK: "1"
 
       - name: End-to-end tests (region spacing)
         run: npx tsx scripts/e2e-region-spacing.ts
