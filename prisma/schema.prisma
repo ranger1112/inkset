@@ -26,6 +26,7 @@ model User {
   favorites       Favorite[]
   variants        UserVariant[]
   drafts          ArticleDraft[]
+  wechatSyncs     WeChatDraftSync[]
 }
 
 model Session {
@@ -164,7 +165,51 @@ model ArticleDraft {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  wechatSyncs WeChatDraftSync[]
+
   @@index([userId, updatedAt])
+}
+
+/**
+ * 一篇 Inkset 草稿同步到某个公众号后的远端状态。
+ * 唯一键把「同一草稿重复点击」收束到同一行，mediaId 是微信草稿箱里的目标。
+ */
+model WeChatDraftSync {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  draftId         String
+  draft           ArticleDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  appId           String
+  accountName     String
+  mediaId         String?
+  coverMediaId    String?
+  title           String   @default("")
+  author          String   @default("")
+  digest          String   @default("")
+  status          String   @default("idle") // idle | syncing | synced | conflict | pending_check | error
+  submittedDigest String?
+  remoteDigest    String?
+  error           String?
+  lastSyncedAt    DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([draftId, appId])
+  @@index([userId, updatedAt])
+}
+
+/** 同一公众号、同一用途、同一图片内容只上传一次。 */
+model WeChatAsset {
+  id        String   @id @default(cuid())
+  appId     String
+  kind      String // body | cover
+  digest    String
+  remoteId  String
+  url       String?
+  createdAt DateTime @default(now())
+
+  @@unique([appId, kind, digest])
 }
 
 model UserVariant {
