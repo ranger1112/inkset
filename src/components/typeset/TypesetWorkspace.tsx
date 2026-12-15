@@ -11,11 +11,14 @@ import { SiteNav } from "@/components/SiteNav";
 import { ThemeFavoriteButton } from "@/components/ThemeFavoriteButton";
 import { ThemePreview } from "@/components/ThemePreview";
 import { ArticleMenu } from "@/components/typeset/ArticleMenu";
+import { ImageMenu } from "@/components/typeset/ImageMenu";
 import { ModuleMenu } from "@/components/typeset/ModuleMenu";
 import { PublishCheckButton } from "@/components/typeset/PublishCheckButton";
+import { WeChatSyncButton } from "@/components/typeset/WeChatSyncButton";
 import { ThemePicker } from "@/components/typeset/ThemePicker";
 import { TokenEditor, type TokenGroup } from "@/components/typeset/TokenEditor";
 import { COLUMN_LIMITS, useColumnResize } from "@/components/typeset/useColumnResize";
+import { useArticleImages } from "@/components/typeset/useArticleImages";
 import {
   guestDraftTitle,
   newGuestDraftId,
@@ -47,6 +50,7 @@ import {
   XIcon,
 } from "@/components/icons";
 import { renderMarkdown } from "@/lib/render";
+import { saveLocalImages } from "@/lib/local-images";
 import { SAMPLE_MARKDOWN } from "@/lib/sample";
 import { stableStringify } from "@/lib/stable-json";
 import { countWords } from "@/lib/word-count";
@@ -359,6 +363,9 @@ export function TypesetWorkspace({
   // 模块保存/插入依赖最近一次选择；失焦后 textarea 的 selection 仍可读，
   // 但先记下来更稳，也方便菜单按钮在点击前知道选区长度。
   const [editorSelection, setEditorSelection] = useState({ start: 0, end: 0 });
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const [savingImages, setSavingImages] = useState(false);
+  const [imageError, setImageError] = useState("");
   const pickToggleRef = useRef<HTMLButtonElement>(null);
   // 编辑光标跟随：用户手动滚动预览后暂停，点「回到编辑位置」再恢复。
   const [followPreview, setFollowPreview] = useState(false);
@@ -724,6 +731,7 @@ export function TypesetWorkspace({
           html: renderMarkdown(markdown, originalParsed.data, {
             mode: "wechat",
             breaks: true,
+            localImages: true,
           }),
           error: "",
         };
@@ -750,7 +758,7 @@ export function TypesetWorkspace({
       : "样式值不合法，预览保留上一次有效结果";
     try {
       return {
-        html: renderMarkdown(markdown, source, { mode: "wechat", breaks: true }),
+        html: renderMarkdown(markdown, source, { mode: "wechat", breaks: true, localImages: true }),
         error: styleError,
       };
     } catch (error) {
@@ -761,7 +769,8 @@ export function TypesetWorkspace({
     }
   }, [markdown, parsedTokens, previewParsed, originalParsed, compareActive]);
 
-  const html = rendered.html;
+  const { preview: html, images, loading: loadingImages, missing } = useArticleImages(rendered.html);
+  const copyDisabled = savingImages || loadingImages;
   const hasPreview = Boolean(html);
   const fixedPreviewWidth = previewWidth === "auto" ? null : previewWidth;
   const previewScale =
@@ -1036,16 +1045,15 @@ export function TypesetWorkspace({
     });
   }
 
-  function insertMarkdownModule(text: string) {
+  function insertMarkdownBlock(text: string, range?: { start: number; end: number }) {
     const block = text.trim();
     if (!block) return;
-    const textarea = document.querySelector<HTMLTextAreaElement>(
-      "textarea[aria-label='Markdown 正文']",
-    );
-    const start = textarea?.selectionStart ?? editorSelection.start;
-    const end = textarea?.selectionEnd ?? editorSelection.end;
-    const before = markdown.slice(0, start);
-    const after = markdown.slice(end);
+    const textarea = editorRef.current;
+    if (!textarea || textarea.readOnly) return;
+    const start = range?.start ?? textarea.selectionStart ?? editorSelection.start;
+    const end = range?.end ?? textarea.selectionEnd ?? editorSelection.end;
+    const before = textarea.value.slice(0, start);
+    const after = textarea.value.slice(end);
     const lead = before
       ? before.endsWith("\n\n")
         ? ""
@@ -1066,9 +1074,7 @@ export function TypesetWorkspace({
 
     changeMarkdown(next, "replace");
     requestAnimationFrame(() => {
-      const element = document.querySelector<HTMLTextAreaElement>(
-        "textarea[aria-label='Markdown 正文']",
-      );
+      const element = editorRef.current;
       if (!element) return;
       element.focus();
       element.setSelectionRange(caret, caret);
@@ -1077,6 +1083,37 @@ export function TypesetWorkspace({
       const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight) || 24;
       element.scrollTop = Math.max(0, line * lineHeight - element.clientHeight / 2);
     });
+  }
+
+  function insertMarkdownModule(text: string) {
+    insertMarkdownBlock(text);
+  }
+
+  async function insertImages(files: File[], replaceSelection = true) {
+    const textarea = editorRef.current;
+    if (!files.length || !textarea || textarea.readOnly) return;
+    if (savingImages) {
+      setImageError("上一批图片正在保存，请稍后再插入。");
+      return;
+    }
+    const { value, selectionStart, selectionEnd } = textarea;
+    setSavingImages(true);
+    setImageError("");
+    try {
+      const saved = await saveLocalImages(files);
+      const blocks = saved.map(({ name, id }) => {
+        const alt = name.replace(/\.[^.]+$/, "").replace(/[\r\n]/g, " ").replace(/[\\[\]]/g, "\\$&");
+        return `![${alt || "图片"}](inkset-image:${id})`;
+      });
+      // 只替换选图时的选区。期间正文有变化时，保留新内容并在光标处插入。
+      const end = textarea.value === value ? selectionEnd : textarea.selectionEnd;
+      const start = replaceSelection && textarea.value === value ? selectionStart : end;
+      insertMarkdownBlock(blocks.join("\n\n"), { start, end });
+    } catch (error) {
+      setImageError(error instanceof Error ? error.message : "图片插入失败，请重新选择。");
+    } finally {
+      setSavingImages(false);
+    }
   }
 
   /** 检查项定位：桌面同时高亮预览块并选中 Markdown 原段；手机切回正文视图。 */
@@ -1108,6 +1145,16 @@ export function TypesetWorkspace({
       const lineHeight = Number.parseFloat(getComputedStyle(textarea).lineHeight) || 24;
       textarea.scrollTop = Math.max(0, line * lineHeight - textarea.clientHeight / 3);
     });
+  }
+
+  async function ensureWeChatDraft() {
+    if (!user) return null;
+    const saved = await persistDraft();
+    if (!saved.ok || !saved.id) return null;
+    const response = await fetch(`/api/drafts/${saved.id}`, { credentials: "same-origin" });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { draft?: { updatedAt?: string } };
+    return data.draft?.updatedAt ? { id: saved.id, updatedAt: data.draft.updatedAt } : null;
   }
 
   async function save(mode: "create" | "update") {
@@ -1387,8 +1434,19 @@ export function TypesetWorkspace({
 
           <PublishCheckButton html={html} onLocate={locatePublishIssue} />
 
+          {user ? (
+            <WeChatSyncButton
+              markdown={markdown}
+              tokens={tokens}
+              images={images}
+              missing={missing}
+              userName={user.name}
+              ensureDraft={ensureWeChatDraft}
+            />
+          ) : null}
+
           {/* 复制是全局主操作，始终放在顶栏；移动端顶栏会自然换行 */}
-          <ClipboardButton html={html} compact />
+          <ClipboardButton html={html} images={images} disabled={copyDisabled} compact />
 
           <div className="flex items-center gap-2 font-mono text-[11px] text-muted sm:gap-3">
             <span className="hidden md:inline">{words} 字</span>
@@ -1472,9 +1530,24 @@ export function TypesetWorkspace({
             </div>
           ) : null}
           <textarea
+            ref={editorRef}
             value={markdown}
             readOnly={!ready || switching || conflict}
             onChange={(event) => changeMarkdown(event.target.value)}
+            onPaste={(event) => {
+              const files = Array.from(event.clipboardData.files);
+              if (!files.some((file) => file.type.startsWith("image/"))) return;
+              event.preventDefault();
+              void insertImages(files);
+            }}
+            onDragOver={(event) => {
+              if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+            }}
+            onDrop={(event) => {
+              if (!event.dataTransfer.files.length) return;
+              event.preventDefault();
+              void insertImages(Array.from(event.dataTransfer.files), false);
+            }}
             onSelect={(event) => {
               captureEditorSelection(event);
               followCaretIntoPreview();
@@ -1492,6 +1565,21 @@ export function TypesetWorkspace({
             className="typeset-editor min-h-[340px] w-full flex-1 resize-none bg-card p-4 font-mono text-[13px] leading-6 outline-none transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent lg:min-h-0"
           />
 
+          {imageError ? (
+            <div role="alert" className="flex shrink-0 items-center justify-between gap-2 border-t border-line px-4 py-1 text-xs text-red-600">
+              <span className="break-all">{imageError}</span>
+              <IconButton label="关闭图片提示" size="sm" variant="ghost" onClick={() => setImageError("")}>
+                <XIcon className="h-4 w-4" />
+              </IconButton>
+            </div>
+          ) : null}
+          {savingImages || loadingImages || missing > 0 || images.length > 0 ? (
+            <p role="status" className={`shrink-0 border-t border-line px-4 py-1.5 text-[11px] ${missing ? "text-red-600" : "text-muted"}`}>
+              {savingImages || loadingImages ? "正在读取图片…" : missing
+                ? `本机缺少 ${missing} 张图片，复制时将标出位置。可在发布前检查中定位。`
+                : `${images.length} 张图片仅保存在当前浏览器`}
+            </p>
+          ) : null}
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-4 py-2.5">
             {!user ? (
               <ArticleMenu
@@ -1508,6 +1596,12 @@ export function TypesetWorkspace({
               markdown={markdown}
               selection={editorSelection}
               onInsert={insertMarkdownModule}
+            />
+            <ImageMenu
+              disabled={!ready || switching || conflict || savingImages}
+              images={images}
+              onFiles={insertImages}
+              onInsert={insertMarkdownBlock}
             />
             <IconButton
               disabled={!ready || switching || conflict}
@@ -1750,7 +1844,7 @@ export function TypesetWorkspace({
                   />
                   {/* 长文末尾的就近复制入口；位于正文之后，不遮最后一行 */}
                   <div data-preview-copy className="mx-auto mt-4 w-full max-w-[390px] pb-2">
-                    <ClipboardButton html={html} label="复制全文" className="w-full" />
+                    <ClipboardButton html={html} images={images} disabled={copyDisabled} label="复制全文" className="w-full" />
                   </div>
                 </>
               ) : (
